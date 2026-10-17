@@ -1,0 +1,2 @@
+
+pincode_enabled: no

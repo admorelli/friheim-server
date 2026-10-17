@@ -11,4 +11,7 @@
 
 
 
+/// The 2022-04-06 main client's protocol, which rustnarok-client speaks.
+#define PACKETVER 20220406
+
 #endif /* CONFIG_CUSTOM_DEFINES_PRE_HPP */
