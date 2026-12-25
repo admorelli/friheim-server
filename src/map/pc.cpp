@@ -8399,8 +8399,13 @@ static void pc_calcexp(map_session_data *sd, t_exp *base_exp, t_exp *job_exp, bl
 	if (sd->sc.getSCE(SC_PERIOD_PLUSEXP_2ND))
 		bonus += sd->sc.getSCE(SC_PERIOD_PLUSEXP_2ND)->val1;
 
+	// Friheim: personal EXP bonus (equipment + manual + period + VIP)
+	// caps at +100% on every server; party bonus stays outside the cap.
+	// See docs/exp-drop-items.md in the umbrella repo.
+	int32 base_bonus = min(bonus + vip_bonus_base, 100);
+
 	if (*base_exp) {
-		t_exp exp = (t_exp)(*base_exp + ((double)*base_exp * ((bonus + vip_bonus_base) / 100.)));
+		t_exp exp = (t_exp)(*base_exp + ((double)*base_exp * (base_bonus / 100.)));
 		*base_exp = cap_value(exp, 1, MAX_EXP);
 	}
 
@@ -8408,11 +8413,10 @@ static void pc_calcexp(map_session_data *sd, t_exp *base_exp, t_exp *job_exp, bl
 	if (sd->sc.getSCE(SC_JEXPBOOST))
 		bonus += sd->sc.getSCE(SC_JEXPBOOST)->val1;
 
-	if (sd->sc.getSCE(SC_PERIOD_PLUSEXP_2ND))	// Increase Jexp as well
-		bonus += sd->sc.getSCE(SC_PERIOD_PLUSEXP_2ND)->val1;
+	int32 job_bonus = min(bonus + vip_bonus_job, 100);
 
 	if (*job_exp) {
-		t_exp exp = (t_exp)(*job_exp + ((double)*job_exp * ((bonus + vip_bonus_job) / 100.)));
+		t_exp exp = (t_exp)(*job_exp + ((double)*job_exp * (job_bonus / 100.)));
 		*job_exp = cap_value(exp, 1, MAX_EXP);
 	}
 

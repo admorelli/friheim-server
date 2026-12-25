@@ -2815,7 +2815,7 @@ void mob_damage(mob_data *md, block_list *src, int32 damage)
  * @param factor: factor which is applied to all multiplicative bonuses and upper bound caps
  * @return Modified drop rate
  */
-int32 mob_getdroprate(block_list *src, std::shared_ptr<s_mob_db> mob, int32 base_rate, int32 drop_modifier, mob_data* md, int32 factor)
+int32 mob_getdroprate(block_list *src, std::shared_ptr<s_mob_db> mob, int32 base_rate, int32 drop_modifier, mob_data* md, int32 factor, bool card_drop)
 {
 	int32 drop_rate = base_rate;
 
@@ -2842,23 +2842,32 @@ int32 mob_getdroprate(block_list *src, std::shared_ptr<s_mob_db> mob, int32 base
 				drop_rate_bonus += 25;
 			}
 
-			// Add class and race specific bonuses
-			drop_rate_bonus += sd->indexed_bonus.dropaddclass[mob->status.class_] + sd->indexed_bonus.dropaddclass[CLASS_ALL];
-			drop_rate_bonus += sd->indexed_bonus.dropaddrace[mob->status.race] + sd->indexed_bonus.dropaddrace[RC_ALL];
+			// Friheim: card drops are immune to personal drop bonuses
+			// (equipment, Bubble Gum, period buffs, VIP). MVP prize drops
+			// never pass through here. See docs/exp-drop-items.md.
+			if (!card_drop) {
+				// Add class and race specific bonuses
+				drop_rate_bonus += sd->indexed_bonus.dropaddclass[mob->status.class_] + sd->indexed_bonus.dropaddclass[CLASS_ALL];
+				drop_rate_bonus += sd->indexed_bonus.dropaddrace[mob->status.race] + sd->indexed_bonus.dropaddrace[RC_ALL];
 
-			if (sd->sc.getSCE(SC_ITEMBOOST))
-				drop_rate_bonus += sd->sc.getSCE(SC_ITEMBOOST)->val1;
-			if (sd->sc.getSCE(SC_PERIOD_RECEIVEITEM_2ND))
-				drop_rate_bonus += sd->sc.getSCE(SC_PERIOD_RECEIVEITEM_2ND)->val1;
+				if (sd->sc.getSCE(SC_ITEMBOOST))
+					drop_rate_bonus += sd->sc.getSCE(SC_ITEMBOOST)->val1;
+				if (sd->sc.getSCE(SC_PERIOD_RECEIVEITEM_2ND))
+					drop_rate_bonus += sd->sc.getSCE(SC_PERIOD_RECEIVEITEM_2ND)->val1;
+			}
 
 			int32 cap;
 
 			if (pc_isvip(sd)) { // Increase item drop rate for VIP.
 				// Unsure how the VIP and other bonuses should stack, this is additive.
-				drop_rate_bonus += battle_config.vip_drop_increase;
+				if (!card_drop)
+					drop_rate_bonus += battle_config.vip_drop_increase;
 				cap = battle_config.drop_rate_cap_vip;
 			} else
 				cap = battle_config.drop_rate_cap;
+
+			// Friheim: personal drop bonus caps at +100% on every server.
+			drop_rate_bonus = min(drop_rate_bonus, 200);
 
 			cap *= factor;
 
@@ -3329,7 +3338,7 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 			if (it == nullptr)
 				continue;
 
-			drop_rate = mob_getdroprate(src, md->db, entry->rate, drop_modifier, md);
+			drop_rate = mob_getdroprate(src, md->db, entry->rate, drop_modifier, md, 1, it->type == IT_CARD);
 
 			// attempt to drop the item
 			if (rnd() % 10000 >= drop_rate)
