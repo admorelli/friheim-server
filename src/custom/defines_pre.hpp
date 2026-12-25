@@ -11,7 +11,8 @@
 
 
 
-/// The 2022-04-06 main client's protocol, which rustnarok-client speaks.
-#define PACKETVER 20220406
+/// The 2025-04-02 main client protocol, which rustnarok-client speaks.
+/// Friheim pin since 2026-12-25: PACKETVER 20250402 + iRO Dec-25-2026 data.
+#define PACKETVER 20250402
 
 #endif /* CONFIG_CUSTOM_DEFINES_PRE_HPP */
