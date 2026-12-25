@@ -1,0 +1,171 @@
+// Friheim Warper (Allan, 2026-12-25).
+// Agreed design: main cities + dungeon entrances + curated fields,
+// account-wide discovery unlock (visit a place once, on any character,
+// and the whole account can warp there), small zeny cost per trip.
+// Deliberately NOT included: WoE castles/guild dungeons, instance
+// interiors, quest-locked maps, dungeon interiors/advanced floors/MVP
+// rooms. Dungeon destinations are the entrance outside the portal.
+// Unlock state: #friheim_warp_unlock bitmask, bit = destination index
+// below (28 destinations, fits one account variable). Prontera and
+// Izlude are always available. Discovery is detected with
+// OnPCLoadMapEvent + loadevent mapflags at the bottom of this file.
+prontera,162,181,4	script	Friheim Warper#w1	4_F_KAFRA2,{
+	// Destination table. Keep indices stable: they are the unlock bits.
+	// Categories: 0 = cities, 1 = fields, 2 = dungeon entrances.
+	setarray .@name$[0],
+		"Prontera","Izlude","Geffen","Payon","Morocc",
+		"Alberta","Aldebaran","Juno","Lighthalzen","Rachel",
+		"Prontera Field 08","Payon Forest 08","Sograt Desert 01",
+		"Geffen Field 00","Mjolnir Mountains 06","Comodo Field 02",
+		"Rachel Field 08","Veins Field 03",
+		"Culvert Entrance","Payon Cave Entrance","Orc Dungeon Entrance",
+		"Byalan Entrance","Ant Hell Entrance","Sphinx Entrance",
+		"Pyramids Entrance","Clock Tower Entrance",
+		"Glast Heim Entrance","Ice Dungeon Entrance";
+	setarray .@map$[0],
+		"prontera","izlude","geffen","payon","morocc",
+		"alberta","aldebaran","yuno","lighthalzen","rachel",
+		"prt_fild08","pay_fild08","moc_fild01","gef_fild00",
+		"mjolnir_06","cmd_fild02","ra_fild08","ve_fild03",
+		"prt_fild05","pay_arche","gef_fild10","izlu2dun",
+		"cmd_fild08","moc_fild19","moc_ruins","aldebaran",
+		"gef_fild06","ra_fild01";
+	setarray .@x[0],
+		155,128,119,179,156,28,140,157,158,130,
+		170,25,240,50,265,222,287,340,
+		270,36,136,108,330,98,54,139,28,233;
+	setarray .@y[0],
+		183,146,59,100,93,234,131,51,92,110,
+		365,75,370,199,40,360,355,223,
+		205,125,325,75,348,92,154,128,304,326;
+	setarray .@cost[0],
+		500,500,800,800,1000,1000,1200,1500,1800,2000,
+		300,500,500,600,800,1000,1500,1500,
+		800,800,1000,1000,1200,1200,1200,1500,1500,2000;
+	setarray .@cat[0],
+		0,0,0,0,0,0,0,0,0,0,
+		1,1,1,1,1,1,1,1,
+		2,2,2,2,2,2,2,2,2,2;
+
+	// Prontera and Izlude are always unlocked.
+	#friheim_warp_unlock = #friheim_warp_unlock | 3;
+
+	mes "[Friheim Warper]";
+	mes "I can take you to cities, curated fields";
+	mes "and dungeon entrances your account has";
+	mes "already discovered by visiting them.";
+	mes "Each trip costs a little zeny.";
+	next;
+	.@cat_sel = select("Cities:Fields:Dungeon Entrances:Never mind") - 1;
+	if (.@cat_sel == 3)
+		close;
+
+	.@menu$ = "";
+	.@n = 0;
+	for (.@i = 0; .@i < getarraysize(.@name$); .@i++) {
+		if (.@cat[.@i] != .@cat_sel)
+			continue;
+		.@opt[.@n] = .@i;
+		.@n++;
+		if (.@i < 2 || (#friheim_warp_unlock & (1 << .@i)))
+			.@menu$ += .@name$[.@i] + " - " + .@cost[.@i] + "z:";
+		else
+			.@menu$ += "^777777" + .@name$[.@i] + " [locked]^000000:";
+	}
+	.@menu$ += "Back";
+	.@pick = select(.@menu$) - 1;
+	if (.@pick >= .@n)
+		close;
+	.@i = .@opt[.@pick];
+
+	if (.@i >= 2 && !(#friheim_warp_unlock & (1 << .@i))) {
+		mes "[Friheim Warper]";
+		mes "^777777" + .@name$[.@i] + "^000000 is not discovered yet.";
+		mes "Travel there once, on any character of";
+		mes "your account, and I can take you";
+		mes "there from then on.";
+		close;
+	}
+	if (Zeny < .@cost[.@i]) {
+		mes "[Friheim Warper]";
+		mes "That trip costs " + .@cost[.@i] + " zeny,";
+		mes "and you are carrying " + Zeny + ".";
+		close;
+	}
+	mes "[Friheim Warper]";
+	mes .@name$[.@i] + " for " + .@cost[.@i] + " zeny?";
+	next;
+	if (select("Warp me:Not now") == 2)
+		close;
+	Zeny -= .@cost[.@i];
+	warp .@map$[.@i], .@x[.@i], .@y[.@i];
+	end;
+}
+izlude,132,147,4	duplicate(Friheim Warper#w1)	Friheim Warper#w2	4_F_KAFRA2
+izlude_a,197,208,4	duplicate(Friheim Warper#w1)	Friheim Warper#w3	4_F_KAFRA2
+izlude_c,197,208,4	duplicate(Friheim Warper#w1)	Friheim Warper#w4	4_F_KAFRA2
+
+// Account-wide discovery: entering a destination map unlocks it for
+// the whole account. Map list must stay in the same index order as
+// the destination table above.
+-	script	FriheimWarpDiscovery	-1,{
+OnPCLoadMapEvent:
+	setarray .@map$[0],
+		"prontera","izlude","geffen","payon","morocc",
+		"alberta","aldebaran","yuno","lighthalzen","rachel",
+		"prt_fild08","pay_fild08","moc_fild01","gef_fild00",
+		"mjolnir_06","cmd_fild02","ra_fild08","ve_fild03",
+		"prt_fild05","pay_arche","gef_fild10","izlu2dun",
+		"cmd_fild08","moc_fild19","moc_ruins","aldebaran",
+		"gef_fild06","ra_fild01";
+	setarray .@name$[0],
+		"Prontera","Izlude","Geffen","Payon","Morocc",
+		"Alberta","Aldebaran","Juno","Lighthalzen","Rachel",
+		"Prontera Field 08","Payon Forest 08","Sograt Desert 01",
+		"Geffen Field 00","Mjolnir Mountains 06","Comodo Field 02",
+		"Rachel Field 08","Veins Field 03",
+		"Culvert Entrance","Payon Cave Entrance","Orc Dungeon Entrance",
+		"Byalan Entrance","Ant Hell Entrance","Sphinx Entrance",
+		"Pyramids Entrance","Clock Tower Entrance",
+		"Glast Heim Entrance","Ice Dungeon Entrance";
+	.@here$ = strcharinfo(3);
+	for (.@i = 0; .@i < getarraysize(.@map$); .@i++) {
+		if (.@here$ != .@map$[.@i])
+			continue;
+		if (!(#friheim_warp_unlock & (1 << .@i))) {
+			#friheim_warp_unlock = #friheim_warp_unlock | (1 << .@i);
+			dispbottom "Friheim Warper: " + .@name$[.@i] + " discovered and unlocked for your account.";
+		}
+	}
+	end;
+}
+
+// loadevent flags for every destination map (aldebaran once: it is
+// both a city and the Clock Tower entrance).
+prontera	mapflag	loadevent
+izlude	mapflag	loadevent
+geffen	mapflag	loadevent
+payon	mapflag	loadevent
+morocc	mapflag	loadevent
+alberta	mapflag	loadevent
+aldebaran	mapflag	loadevent
+yuno	mapflag	loadevent
+lighthalzen	mapflag	loadevent
+rachel	mapflag	loadevent
+prt_fild08	mapflag	loadevent
+pay_fild08	mapflag	loadevent
+moc_fild01	mapflag	loadevent
+gef_fild00	mapflag	loadevent
+mjolnir_06	mapflag	loadevent
+cmd_fild02	mapflag	loadevent
+ra_fild08	mapflag	loadevent
+ve_fild03	mapflag	loadevent
+prt_fild05	mapflag	loadevent
+pay_arche	mapflag	loadevent
+gef_fild10	mapflag	loadevent
+izlu2dun	mapflag	loadevent
+cmd_fild08	mapflag	loadevent
+moc_fild19	mapflag	loadevent
+moc_ruins	mapflag	loadevent
+gef_fild06	mapflag	loadevent
+ra_fild01	mapflag	loadevent

@@ -1,0 +1,7 @@
+// Friheim Job Changer duplicates (Allan, 2026-12-25).
+// Main NPC and rules live in npc/custom/jobmaster.txt: Renewal level
+// requirements, all skill points spent, linear rebirth path, no free
+// platinum skills, no job equipment, baby classes need adoption.
+izlude,130,147,4	duplicate(Friheim Job Changer#j1)	Friheim Job Changer#j2	123
+izlude_a,195,208,4	duplicate(Friheim Job Changer#j1)	Friheim Job Changer#j3	123
+izlude_c,195,208,4	duplicate(Friheim Job Changer#j1)	Friheim Job Changer#j4	123
