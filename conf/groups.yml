@@ -48,6 +48,11 @@ Body:
     Commands:
       changedress: true
       resurrect: true
+      # Friheim: autoloot is a normal player feature, choice persists
+      # per character between logins (Allan, 2026-12-25).
+      autoloot: true
+      alootid: true
+      autoloottype: true
     Permissions:
       # without this basic permissions regular players could not trade or party
       can_trade: true
