@@ -70,6 +70,8 @@ Thumbs.db
 # /conf/
 /conf/import/*
 !/conf/import/battle_conf.txt
+!/conf/import/profiles/
+!/conf/import/profiles/*.txt
 /conf/msg_conf/import
 
 # /lib
