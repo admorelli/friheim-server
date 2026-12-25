@@ -6,10 +6,10 @@
 // interiors, quest-locked maps, dungeon interiors/advanced floors/MVP
 // rooms. Dungeon destinations are the entrance outside the portal.
 // Unlock state: #friheim_warp_unlock bitmask, bit = destination index
-// below (28 destinations, fits one account variable). Prontera and
-// Izlude are always available. Discovery is detected with
+// below (29 destinations, fits one account variable). Prontera,
+// Izlude and Eden Group HQ are always available. Discovery is detected with
 // OnPCLoadMapEvent + loadevent mapflags at the bottom of this file.
-prontera,162,181,4	script	Friheim Warper#w1	4_F_KAFRA2,{
+prontera,168,181,4	script	Friheim Warper#w1	4_F_KAFRA2,{
 	// Destination table. Keep indices stable: they are the unlock bits.
 	// Categories: 0 = cities, 1 = fields, 2 = dungeon entrances.
 	setarray .@name$[0],
@@ -21,7 +21,7 @@ prontera,162,181,4	script	Friheim Warper#w1	4_F_KAFRA2,{
 		"Culvert Entrance","Payon Cave Entrance","Orc Dungeon Entrance",
 		"Byalan Entrance","Ant Hell Entrance","Sphinx Entrance",
 		"Pyramids Entrance","Clock Tower Entrance",
-		"Glast Heim Entrance","Ice Dungeon Entrance";
+		"Glast Heim Entrance","Ice Dungeon Entrance","Eden Group HQ";
 	setarray .@map$[0],
 		"prontera","izlude","geffen","payon","morocc",
 		"alberta","aldebaran","yuno","lighthalzen","rachel",
@@ -29,26 +29,26 @@ prontera,162,181,4	script	Friheim Warper#w1	4_F_KAFRA2,{
 		"mjolnir_06","cmd_fild02","ra_fild08","ve_fild03",
 		"prt_fild05","pay_arche","gef_fild10","izlu2dun",
 		"cmd_fild08","moc_fild19","moc_ruins","aldebaran",
-		"gef_fild06","ra_fild01";
+		"gef_fild06","ra_fild01","moc_para01";
 	setarray .@x[0],
 		155,128,119,179,156,28,140,157,158,130,
 		170,25,240,50,265,222,287,340,
-		270,36,136,108,330,98,54,139,28,233;
+		270,36,136,108,330,98,54,139,28,233,31;
 	setarray .@y[0],
 		183,146,59,100,93,234,131,51,92,110,
 		365,75,370,199,40,360,355,223,
-		205,125,325,75,348,92,154,128,304,326;
+		205,125,325,75,348,92,154,128,304,326,14;
 	setarray .@cost[0],
 		500,500,800,800,1000,1000,1200,1500,1800,2000,
 		300,500,500,600,800,1000,1500,1500,
-		800,800,1000,1000,1200,1200,1200,1500,1500,2000;
+		800,800,1000,1000,1200,1200,1200,1500,1500,2000,500;
 	setarray .@cat[0],
 		0,0,0,0,0,0,0,0,0,0,
 		1,1,1,1,1,1,1,1,
-		2,2,2,2,2,2,2,2,2,2;
+		2,2,2,2,2,2,2,2,2,2,0;
 
-	// Prontera and Izlude are always unlocked.
-	#friheim_warp_unlock = #friheim_warp_unlock | 3;
+	// Prontera, Izlude and Eden Group HQ are always unlocked.
+	#friheim_warp_unlock = #friheim_warp_unlock | 3 | (1 << 28);
 
 	mes "[Friheim Warper]";
 	mes "I can take you to cities, curated fields";
@@ -67,7 +67,7 @@ prontera,162,181,4	script	Friheim Warper#w1	4_F_KAFRA2,{
 			continue;
 		.@opt[.@n] = .@i;
 		.@n++;
-		if (.@i < 2 || (#friheim_warp_unlock & (1 << .@i)))
+		if (.@i < 2 || .@i == 28 || (#friheim_warp_unlock & (1 << .@i)))
 			.@menu$ += .@name$[.@i] + " - " + .@cost[.@i] + "z:";
 		else
 			.@menu$ += "^777777" + .@name$[.@i] + " [locked]^000000:";
@@ -78,7 +78,7 @@ prontera,162,181,4	script	Friheim Warper#w1	4_F_KAFRA2,{
 		close;
 	.@i = .@opt[.@pick];
 
-	if (.@i >= 2 && !(#friheim_warp_unlock & (1 << .@i))) {
+	if (.@i >= 2 && .@i != 28 && !(#friheim_warp_unlock & (1 << .@i))) {
 		mes "[Friheim Warper]";
 		mes "^777777" + .@name$[.@i] + "^000000 is not discovered yet.";
 		mes "Travel there once, on any character of";
@@ -101,9 +101,9 @@ prontera,162,181,4	script	Friheim Warper#w1	4_F_KAFRA2,{
 	warp .@map$[.@i], .@x[.@i], .@y[.@i];
 	end;
 }
-izlude,132,147,4	duplicate(Friheim Warper#w1)	Friheim Warper#w2	4_F_KAFRA2
-izlude_a,197,208,4	duplicate(Friheim Warper#w1)	Friheim Warper#w3	4_F_KAFRA2
-izlude_c,197,208,4	duplicate(Friheim Warper#w1)	Friheim Warper#w4	4_F_KAFRA2
+izlude,140,147,4	duplicate(Friheim Warper#w1)	Friheim Warper#w2	4_F_KAFRA2
+izlude_a,200,208,4	duplicate(Friheim Warper#w1)	Friheim Warper#w3	4_F_KAFRA2
+izlude_c,200,208,4	duplicate(Friheim Warper#w1)	Friheim Warper#w4	4_F_KAFRA2
 
 // Account-wide discovery: entering a destination map unlocks it for
 // the whole account. Map list must stay in the same index order as
@@ -117,7 +117,7 @@ OnPCLoadMapEvent:
 		"mjolnir_06","cmd_fild02","ra_fild08","ve_fild03",
 		"prt_fild05","pay_arche","gef_fild10","izlu2dun",
 		"cmd_fild08","moc_fild19","moc_ruins","aldebaran",
-		"gef_fild06","ra_fild01";
+		"gef_fild06","ra_fild01","moc_para01";
 	setarray .@name$[0],
 		"Prontera","Izlude","Geffen","Payon","Morocc",
 		"Alberta","Aldebaran","Juno","Lighthalzen","Rachel",
@@ -127,7 +127,7 @@ OnPCLoadMapEvent:
 		"Culvert Entrance","Payon Cave Entrance","Orc Dungeon Entrance",
 		"Byalan Entrance","Ant Hell Entrance","Sphinx Entrance",
 		"Pyramids Entrance","Clock Tower Entrance",
-		"Glast Heim Entrance","Ice Dungeon Entrance";
+		"Glast Heim Entrance","Ice Dungeon Entrance","Eden Group HQ";
 	.@here$ = strcharinfo(3);
 	for (.@i = 0; .@i < getarraysize(.@map$); .@i++) {
 		if (.@here$ != .@map$[.@i])
@@ -169,3 +169,4 @@ moc_fild19	mapflag	loadevent
 moc_ruins	mapflag	loadevent
 gef_fild06	mapflag	loadevent
 ra_fild01	mapflag	loadevent
+moc_para01	mapflag	loadevent
