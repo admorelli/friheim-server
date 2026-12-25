@@ -19,6 +19,7 @@ struct mmo_account {
 	uint32 account_id;
 	char userid[NAME_LENGTH];
 	char pass[32+1];        // 23+1 for plaintext, 32+1 for md5-ed passwords
+	char pass_hash[256];    // Friheim: Argon2id PHC hash (friheim_account_auth), empty if not migrated
 	char sex;               // gender (M/F/S)
 	char email[40];         // e-mail (by default: a@a.com)
 	uint32 group_id;        // player group id
@@ -110,6 +111,9 @@ struct AccountDB {
 
 	/// Removes the web auth token for all accounts
 	bool (*remove_webtokens)(AccountDB* self);
+
+	/// Friheim: atomically consumes a single-use launcher game ticket.
+	bool (*consume_game_ticket)(AccountDB* self, const uint32 account_id, const char* ticket, const char* ip);
 
 #ifdef VIP_ENABLE
 	bool (*enable_monitor_vip)( AccountDB* self, const uint32 account_id, time_t vip_time );

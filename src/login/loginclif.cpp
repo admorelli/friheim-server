@@ -338,15 +338,17 @@ static bool logclif_parse_reqauth_sso( int32 fd, login_session_data& sd ){
 	safestrncpy( sd.userid, p->username, sizeof( sd.userid ) );
 	sd.clienttype = p->clienttype;
 
-	ShowStatus( "Request for connection (SSO mode) of %s (ip: %s)\n", sd.userid, ip );
-	// Shinryo: For the time being, just use token as password.
-	safestrncpy( sd.passwd, p->token, std::min( sizeof( sd.passwd ), token_length + 1 ) );
-
-	if( login_config.use_md5_passwds ){
-		MD5_String( sd.passwd, sd.passwd );
+	ShowStatus( "Request for connection (Friheim ticket mode) of %s (ip: %s)\n", sd.userid, ip );
+	// Friheim: token is a single-use game ticket, never a password.
+	// The password field must be empty; MD5 modes are not accepted.
+	if( p->password[0] != '\0' || token_length == 0 || token_length >= sizeof( sd.game_ticket ) ){
+		logclif_auth_failed( &sd, 1 );
+		return true;
 	}
-
+	safestrncpy( sd.game_ticket, p->token, token_length + 1 );
+	sd.passwd[0] = '\0';
 	sd.passwdenc = 0;
+	sd.ticket_auth = true;
 
 	int32 result = login_mmo_auth( &sd, false );
 

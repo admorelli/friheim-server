@@ -57,6 +57,8 @@ struct login_session_data {
 	int32 fd;				///socket of client
 
 	char web_auth_token[WEB_AUTH_TOKEN_LENGTH]; /// web authentication token
+	char game_ticket[128]; /// Friheim single-use launcher ticket (never a password)
+	bool ticket_auth; /// Friheim: authenticate by consuming game_ticket
 };
 
 #define MAX_SERVERS 5 //max number of mapserv that could be attach
@@ -120,6 +122,7 @@ struct Login_Config {
 		uint32 char_increase;						/// number of char-slot to increase in VIP state
 	} vip_sys;
 #endif
+	bool friheim_ticket_only; /// Friheim: reject player password/MD5 login packets
 	bool use_web_auth_token;						/// Enable web authentication token system
 	int32 disable_webtoken_delay;						/// delay disabling web token after char logs off in milliseconds
 };

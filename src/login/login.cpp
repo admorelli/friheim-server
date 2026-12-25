@@ -24,6 +24,8 @@
 #include <common/utils.hpp>
 #include <config/core.hpp>
 
+#include <argon2.h> // Friheim: Argon2id verification (libargon2)
+
 #include "account.hpp"
 #include "ipban.hpp"
 #include "loginchrif.hpp"
@@ -442,6 +444,29 @@ int32 login_mmo_auth(struct login_session_data* sd, bool isServer) {
  * @return true if matching else false
  */
 bool login_check_password( struct login_session_data& sd, struct mmo_account& acc ){
+	// Friheim launcher auth: the game client never receives or sends
+	// a password (and never MD5). It presents a two-minute,
+	// single-use ticket issued by the API after Argon2id/SSO auth.
+	if( sd.ticket_auth ){
+		char ip[16];
+		ip2str(session[sd.fd]->client_addr, ip);
+		AccountDB* accounts = login_get_accounts_db();
+		return accounts->consume_game_ticket(accounts, acc.account_id, sd.game_ticket, ip);
+	}
+	if( login_config.friheim_ticket_only && acc.sex != 'S' ){
+		return false;
+	}
+	// Friheim: migrated accounts carry an Argon2id PHC hash in
+	// friheim_account_auth and an empty user_pass. Client-side MD5
+	// password encryption cannot be verified against Argon2id, so it
+	// fails closed for migrated accounts.
+	if( acc.pass_hash[0] != '\0' ){
+		if( sd.passwdenc != 0 ){
+			return false;
+		}
+		return argon2id_verify( acc.pass_hash, sd.passwd, strlen( sd.passwd ) ) == ARGON2_OK;
+	}
+
 	if( sd.passwdenc == 0 ){
 		return 0 == strcmp( sd.passwd, acc.pass );
 	}
@@ -644,6 +669,8 @@ bool login_config_read(const char* cfgName, bool normal) {
 			login_config.start_limited_time = atoi(w2);
 		else if(!strcmpi(w1, "use_MD5_passwords"))
 			login_config.use_md5_passwds = (bool)config_switch(w2);
+		else if(!strcmpi(w1, "friheim_ticket_only"))
+			login_config.friheim_ticket_only = (bool)config_switch(w2);
 		else if(!strcmpi(w1, "group_id_to_connect"))
 			login_config.group_id_to_connect = atoi(w2);
 		else if(!strcmpi(w1, "min_group_id_to_connect"))
@@ -764,6 +791,7 @@ void login_set_defaults() {
 	login_config.password_min_length = 4;
 #endif
 	login_config.use_md5_passwds = false;
+	login_config.friheim_ticket_only = false;
 	login_config.group_id_to_connect = -1;
 	login_config.min_group_id_to_connect = -1;
 

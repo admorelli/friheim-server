@@ -55,6 +55,55 @@ static bool account_db_sql_remove(AccountDB* self, const uint32 account_id);
 static bool account_db_sql_enable_webtoken( AccountDB* self, const uint32 account_id );
 static bool account_db_sql_disable_webtoken( AccountDB* self, const uint32 account_id );
 static bool account_db_sql_remove_webtokens( AccountDB* self );
+
+static bool account_db_sql_consume_game_ticket(AccountDB* self, const uint32 account_id, const char* ticket, const char* ip) {
+	AccountDB_SQL* db = (AccountDB_SQL*)self;
+	// Tickets are base64url from the Friheim API. Reject anything else
+	// before it reaches SQL; only the SHA-256 hash is stored.
+	size_t len = strlen(ticket);
+	if( len < 32 || len > 96 ) {
+		return false;
+	}
+	for( size_t i = 0; i < len; ++i ) {
+		char c = ticket[i];
+		if( !( ( c >= 'A' && c <= 'Z' ) || ( c >= 'a' && c <= 'z' ) || ( c >= '0' && c <= '9' ) || c == '-' || c == '_' ) ) {
+			return false;
+		}
+	}
+	char esc_ip[128];
+	Sql_EscapeString(db->accounts, esc_ip, ip);
+	// The API may record an IPv4-mapped address (::ffff:a.b.c.d)
+	// while the login-server sees plain IPv4. Behind local NAT /
+	// container networking the API and login-server also see
+	// different private addresses for the same player, so private
+	// or loopback addresses are treated as equivalent; a public
+	// address must still match exactly. In production the TLS
+	// gateway consumes/asserts the ticket, so this only covers
+	// local and closed-tester topologies.
+	unsigned int o1 = 0, o2 = 0;
+	bool private_ip = sscanf(ip, "%u.%u.", &o1, &o2) == 2 &&
+		(o1 == 10 || o1 == 127 || (o1 == 172 && o2 >= 16 && o2 <= 31) ||
+		 (o1 == 192 && o2 == 168));
+	// Atomic single use: exactly one concurrent login can flip
+	// used_at. The ticket is bound to account, launcher session and
+	// the IP that requested it; expiry is two minutes from issue.
+	if( SQL_ERROR == Sql_Query(db->accounts,
+		"UPDATE `friheim_game_ticket` SET `used_at` = UTC_TIMESTAMP() "
+		"WHERE `ticket_hash` = SHA2('%s', 256) AND `account_id` = %u "
+		"AND (`ip` = '%s' OR `ip` = CONCAT('::ffff:', '%s') "
+		"OR (%d AND `ip` REGEXP '^(::ffff:)?(10\\.|127\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)')) "
+		"AND `used_at` IS NULL AND `expires_at` > UTC_TIMESTAMP()",
+		ticket, account_id, esc_ip, esc_ip, private_ip ? 1 : 0) ) {
+		ShowError("account_db_sql_consume_game_ticket: %s\n", Sql_GetError(db->accounts));
+		return false;
+	}
+	bool consumed = Sql_NumRowsAffected(db->accounts) == 1;
+	Sql_Query(db->accounts,
+		"INSERT INTO `friheim_panel_audit` (`account_id`, `event`, `ip`) VALUES (%u, '%s', '%s')",
+		account_id, consumed ? "game_ticket_consumed" : "game_ticket_rejected", esc_ip);
+	return consumed;
+}
+
 static bool account_db_sql_save(AccountDB* self, const struct mmo_account* acc, bool refresh_token);
 static bool account_db_sql_load_num(AccountDB* self, struct mmo_account* acc, const uint32 account_id);
 static bool account_db_sql_load_str(AccountDB* self, struct mmo_account* acc, const char* userid);
@@ -87,6 +136,7 @@ AccountDB* account_db_sql(void) {
 	db->vtable.enable_webtoken = &account_db_sql_enable_webtoken;
 	db->vtable.disable_webtoken = &account_db_sql_disable_webtoken;
 	db->vtable.remove_webtokens = &account_db_sql_remove_webtokens;
+	db->vtable.consume_game_ticket = &account_db_sql_consume_game_ticket;
 	db->vtable.load_num     = &account_db_sql_load_num;
 	db->vtable.load_str     = &account_db_sql_load_str;
 	db->vtable.iterator     = &account_db_sql_iterator;
@@ -509,9 +559,9 @@ static bool mmo_auth_fromsql(AccountDB_SQL* db, struct mmo_account* acc, uint32 
 	// retrieve login entry for the specified account
 	if( SQL_ERROR == Sql_Query(sql_handle,
 #ifdef VIP_ENABLE
-		"SELECT `account_id`,`userid`,`user_pass`,`sex`,`email`,`group_id`,`state`,`unban_time`,`expiration_time`,`logincount`,`lastlogin`,`last_ip`,`birthdate`,`character_slots`,`pincode`, `pincode_change`, `vip_time`, `old_group` FROM `%s` WHERE `account_id` = %d",
+		"SELECT l.`account_id`,l.`userid`,l.`user_pass`,l.`sex`,l.`email`,l.`group_id`,l.`state`,l.`unban_time`,l.`expiration_time`,l.`logincount`,l.`lastlogin`,l.`last_ip`,l.`birthdate`,l.`character_slots`,l.`pincode`, l.`pincode_change`, l.`vip_time`, l.`old_group`, COALESCE(a.`password_hash`,'') FROM `%s` l LEFT JOIN `friheim_account_auth` a ON a.`account_id` = l.`account_id` WHERE l.`account_id` = %d",
 #else
-		"SELECT `account_id`,`userid`,`user_pass`,`sex`,`email`,`group_id`,`state`,`unban_time`,`expiration_time`,`logincount`,`lastlogin`,`last_ip`,`birthdate`,`character_slots`,`pincode`, `pincode_change` FROM `%s` WHERE `account_id` = %d",
+		"SELECT l.`account_id`,l.`userid`,l.`user_pass`,l.`sex`,l.`email`,l.`group_id`,l.`state`,l.`unban_time`,l.`expiration_time`,l.`logincount`,l.`lastlogin`,l.`last_ip`,l.`birthdate`,l.`character_slots`,l.`pincode`, l.`pincode_change`, COALESCE(a.`password_hash`,'') FROM `%s` l LEFT JOIN `friheim_account_auth` a ON a.`account_id` = l.`account_id` WHERE l.`account_id` = %d",
 #endif
 		db->account_db, account_id )
 	) {
@@ -544,6 +594,9 @@ static bool mmo_auth_fromsql(AccountDB_SQL* db, struct mmo_account* acc, uint32 
 #ifdef VIP_ENABLE
 	Sql_GetData(sql_handle, 16, &data, nullptr); acc->vip_time = atol(data);
 	Sql_GetData(sql_handle, 17, &data, nullptr); acc->old_group = atoi(data);
+	Sql_GetData(sql_handle, 18, &data, nullptr); safestrncpy(acc->pass_hash, data==nullptr?"":data, sizeof(acc->pass_hash));
+#else
+	Sql_GetData(sql_handle, 16, &data, nullptr); safestrncpy(acc->pass_hash, data==nullptr?"":data, sizeof(acc->pass_hash));
 #endif
 	Sql_FreeResult(sql_handle);
 	acc->web_auth_token[0] = '\0';
