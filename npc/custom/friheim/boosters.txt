@@ -6,7 +6,7 @@
 // NOTE: the earn source (weekly content) is not built yet; this NPC is
 // the proven claim mechanism. Gate it behind weekly content before
 // public launch. See docs/exp-drop-items.md in the umbrella repo.
-prontera,156,181,4	script	Friheim Boosters#f1	4_F_KAFRA1,{
+prontera,150,181,4	script	Friheim Boosters#f1	4_F_KAFRA1,{
 	.@week = gettimetick(2) / 604800;
 	mes "[Friheim Boosters]";
 	mes "Rate is never sold on Friheim.";
@@ -34,6 +34,6 @@ prontera,156,181,4	script	Friheim Boosters#f1	4_F_KAFRA1,{
 	mes "Good hunting!";
 	close;
 }
-izlude,128,147,4	duplicate(Friheim Boosters#f1)	Friheim Boosters#f2	4_F_KAFRA1
-izlude_a,193,208,4	duplicate(Friheim Boosters#f1)	Friheim Boosters#f3	4_F_KAFRA1
-izlude_c,193,208,4	duplicate(Friheim Boosters#f1)	Friheim Boosters#f4	4_F_KAFRA1
+izlude,119,146,4	duplicate(Friheim Boosters#f1)	Friheim Boosters#f2	4_F_KAFRA1
+izlude_a,188,208,4	duplicate(Friheim Boosters#f1)	Friheim Boosters#f3	4_F_KAFRA1
+izlude_c,188,208,4	duplicate(Friheim Boosters#f1)	Friheim Boosters#f4	4_F_KAFRA1
