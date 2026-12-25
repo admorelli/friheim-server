@@ -2362,6 +2362,22 @@ void pc_reg_received(map_session_data *sd)
 	sd->change_level_4th = static_cast<unsigned char>(pc_readglobalreg(sd, add_str(JOBCHANGE4TH_VAR)));
 	sd->die_counter = static_cast<int32>(pc_readglobalreg(sd, add_str(PCDIECOUNTER_VAR)));
 
+	// Friheim: restore the character's last @autoloot/@alootid/@aloottype
+	// choice so it survives logins (Allan, 2026-12-25).
+	{
+		int64 friheim_autoloot = pc_readglobalreg(sd, add_str(FRIHEIM_AUTOLOOT_VAR));
+		if (friheim_autoloot > 0)
+			sd->state.autoloot = static_cast<uint16>((friheim_autoloot - 1 > 10000 ? 10000 : friheim_autoloot - 1));
+		sd->state.autoloottype = static_cast<uint16>(pc_readglobalreg(sd, add_str(FRIHEIM_AUTOLOOTTYPE_VAR)));
+		for (int32 friheim_i = 0; friheim_i < AUTOLOOTITEM_SIZE; friheim_i++) {
+			char friheim_var[64];
+			snprintf(friheim_var, sizeof(friheim_var), FRIHEIM_ALOOTID_VAR_PREFIX "%d", friheim_i);
+			sd->state.autolootid[friheim_i] = static_cast<t_itemid>(pc_readglobalreg(sd, add_str(friheim_var)));
+			if (sd->state.autolootid[friheim_i] != 0)
+				sd->state.autolooting = 1;
+		}
+	}
+
 	sd->langtype = static_cast<int32>(pc_readaccountreg(sd, add_str(LANGTYPE_VAR)));
 	if (msg_checklangtype(sd->langtype,true) < 0)
 		sd->langtype = 0; //invalid langtype reset to default

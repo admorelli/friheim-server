@@ -64,6 +64,11 @@ class MapGuild;
 #define ATTENDANCE_DATE_VAR "#AttendanceDate"
 #define ATTENDANCE_COUNT_VAR "#AttendanceCounter"
 #define ACHIEVEMENTLEVEL "AchievementLevel"
+// Friheim: persistent @autoloot/@alootid/@aloottype per character (Allan, 2026-12-25).
+// Rate is stored as rate+1 so 0 means "never set" (keep server default).
+#define FRIHEIM_AUTOLOOT_VAR "FRIHEIM_AUTOLOOT"
+#define FRIHEIM_AUTOLOOTTYPE_VAR "FRIHEIM_AUTOLOOTTYPE"
+#define FRIHEIM_ALOOTID_VAR_PREFIX "FRIHEIM_ALOOTID_"
 
 //Total number of classes (for data storage)
 #define CLASS_COUNT (JOB_MAX - JOB_NOVICE_HIGH + JOB_MAX_BASIC)

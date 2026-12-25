@@ -6979,6 +6979,19 @@ ACMD_FUNC(partyoption)
 	return 0;
 }
 
+// Friheim: persist @autoloot/@alootid/@aloottype per character so the
+// last choice survives logins (Allan, 2026-12-25). Rate stored as rate+1.
+static void friheim_autoloot_save(map_session_data *sd)
+{
+	pc_setglobalreg(sd, add_str(FRIHEIM_AUTOLOOT_VAR), sd->state.autoloot + 1);
+	pc_setglobalreg(sd, add_str(FRIHEIM_AUTOLOOTTYPE_VAR), sd->state.autoloottype);
+	for (int32 i = 0; i < AUTOLOOTITEM_SIZE; i++) {
+		char var[64];
+		snprintf(var, sizeof(var), FRIHEIM_ALOOTID_VAR_PREFIX "%d", i);
+		pc_setglobalreg(sd, add_str(var), sd->state.autolootid[i]);
+	}
+}
+
 /*==========================================
  * @autoloot by Upa-Kun
  * Turns on/off AutoLoot for a specific player
@@ -7003,6 +7016,7 @@ ACMD_FUNC(autoloot)
 	if (rate > 10000) rate = 10000;
 
 	sd->state.autoloot = rate;
+	friheim_autoloot_save(sd);
 	if (sd->state.autoloot) {
 		snprintf(atcmd_output, sizeof atcmd_output, msg_txt(sd,1187),((double)sd->state.autoloot)/100.); // Autolooting items with drop rates of %0.02f%% and below.
 		clif_displaymessage(fd, atcmd_output);
@@ -7114,6 +7128,7 @@ ACMD_FUNC(autolootitem)
 		sd->state.autolooting = 0;
 		break;
 	}
+	friheim_autoloot_save(sd);
 	return 0;
 }
 
@@ -7221,6 +7236,7 @@ ACMD_FUNC(autoloottype)
 			clif_displaymessage(fd, msg_txt(sd,1491)); // Your autoloottype list has been reset.
 			break;
 	}
+	friheim_autoloot_save(sd);
 	return 0;
 }
 
