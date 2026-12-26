@@ -8537,6 +8537,7 @@ static const struct _battle_data {
 	{ "friheim_healer_buff_price",          &battle_config.friheim_healer_buff_price,       0,      0,      1000000,        },
 	{ "friheim_eden_kill_numerator",        &battle_config.friheim_eden_kill_numerator,     1,      1,      100,            },
 	{ "friheim_eden_kill_denominator",      &battle_config.friheim_eden_kill_denominator,   1,      1,      100,            },
+	{ "friheim_warper_deep_dungeons",       &battle_config.friheim_warper_deep_dungeons, 0,      0,      1,              },
 	{ "multi_level_up_base",                &battle_config.multi_level_up_base,             0,      0,      MAX_LEVEL,      },
 	{ "multi_level_up_job",                 &battle_config.multi_level_up_job,              0,      0,      MAX_LEVEL,      },
 	{ "max_exp_gain_rate",                  &battle_config.max_exp_gain_rate,               0,      0,      INT_MAX,        },

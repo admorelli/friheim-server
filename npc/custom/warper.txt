@@ -34,7 +34,10 @@ FriheimWarpMigrate();
 mes "[Warper]";
 mes "A destination opens when you meet its";
 mes "base level ^777777or^000000 your account has visited it.";
-mes "Fields and dungeons go to their first map.";
+if (getbattleflag("friheim_warper_deep_dungeons"))
+	mes "Storm warper: deeper dungeon floors are open.";
+else
+	mes "Fields and dungeons go to their first map.";
 next;
 menu	"Last Warp ^777777["+lastwarp$+"]^000000",-,
     	" ~ Towns",Towns,
@@ -131,14 +134,27 @@ function Go {
 	.@x = getarg(1,0);
 	.@y = getarg(2,0);
 	.@i = FriheimWarpIndex(.@map$);
+	.@deep = false;
 	if (.@i < 0) {
-		mes "[Warper]";
-		mes "That destination is not available.";
-		close;
-		end;
+		// Storm deep-dungeon floors are not in the visited table; they
+		// inherit a flat high-rate gate instead of per-map unlock bits.
+		if (!getbattleflag("friheim_warper_deep_dungeons")) {
+			mes "[Warper]";
+			mes "That destination is not available.";
+			close;
+			end;
+		}
+		.@deep = true;
+		.@level = 50;
+		if (.@map$ == "gl_cas02_" || .@map$ == "gl_chyard_")
+			.@level = 140;
+		else if (.@map$ == "gl_cas01_")
+			.@level = 175;
+		.@cat = 2;
+	} else {
+		.@level = .FriheimWarpLevel[.@i];
+		.@cat = .FriheimWarpCat[.@i];
 	}
-	.@level = .FriheimWarpLevel[.@i];
-	.@cat = .FriheimWarpCat[.@i];
 	if (.@cat == 0)
 		.@cost = min(2000, 500 + .@level * 10);
 	else if (.@cat == 1)
@@ -148,10 +164,11 @@ function Go {
 	else
 		.@cost = 500;
 	.@cost = ((.@cost + 99) / 100) * 100;
-	.@visited = FriheimWarpVisited(.@i);
+	.@visited = .@deep ? false : FriheimWarpVisited(.@i);
+	.@name$ = .@deep ? .@map$ : .FriheimWarpName$[.@i];
 	if (BaseLevel < .@level && !.@visited) {
 		mes "[Warper]";
-		mes "^777777" + .FriheimWarpName$[.@i] + "^000000 is locked.";
+		mes "^777777" + .@name$ + "^000000 is locked.";
 		mes "Reach base level ^0055FF" + .@level + "^000000, or visit";
 		mes "the destination once on any character";
 		mes "of your account. Either one opens it.";
@@ -160,13 +177,13 @@ function Go {
 	}
 	if (Zeny < .@cost) {
 		mes "[Warper]";
-		mes .FriheimWarpName$[.@i] + " costs " + .@cost + " zeny,";
+		mes .@name$ + " costs " + .@cost + " zeny,";
 		mes "and you are carrying " + Zeny + ".";
 		close;
 		end;
 	}
 	mes "[Warper]";
-	mes .FriheimWarpName$[.@i] + " for " + .@cost + " zeny?";
+	mes .@name$ + " for " + .@cost + " zeny?";
 	if (.@visited && BaseLevel < .@level)
 		mes "^777777Unlocked by your account's visit.^000000";
 	else if (!.@visited)
@@ -180,7 +197,8 @@ function Go {
 	set lastwarp$, .@map$;
 	set lastwarpx, .@x;
 	set lastwarpy, .@y;
-	FriheimWarpMarkVisited(.@i);
+	if (!.@deep)
+		FriheimWarpMarkVisited(.@i);
 	warp .@map$, .@x, .@y;
 	end;
 }
@@ -1214,7 +1232,7 @@ OnNaviGenerate:
 OnInit:
 	.Satan_Morocc = true;	//	false will enable moc_fild 4,5,6,8,9,10,14,15 while disable moc_fild 20,21,22 Default is true.
 	.OnlyFirstFld = true;	// Friheim: first field map only.
-	.OnlyFirstDun = true;	// Friheim: first dungeon map only.
+	.OnlyFirstDun = !getbattleflag("friheim_warper_deep_dungeons");	// Friheim: first dungeon map only, except Storm deep floors.
 	// Destination table, in menu order. Indices are the visited bits in
 	// ##FRIHEIM_WARP_VISITED0..4; keep them stable when adding entries.
 	// Categories: 0 towns, 1 fields, 2 dungeons, 3 Eden.

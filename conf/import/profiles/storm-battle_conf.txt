@@ -38,3 +38,9 @@ friheim_healer_buff_price: 5000
 // stages also run in order here instead of jumping by base level.
 friheim_eden_kill_numerator: 1
 friheim_eden_kill_denominator: 2
+
+// High-rate realm (Allan, 2026-12-26): warper offers deeper dungeon
+// floors, not only entrances. Glast Heim is many dungeons in practice,
+// so Castle/Chivalry/Churchyard/Culvert/Abbey/Prison/etc. are direct
+// warps here. Pure/Swift keep first-map-only.
+friheim_warper_deep_dungeons: 1
