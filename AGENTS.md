@@ -60,8 +60,11 @@ packet handlers.
 - Auction House replaces alt vending: one storefront per account, offline
   sales, buy orders, escrow/expiry/mail delivery (reuse the useful legacy
   rAthena auction base). Disable vending/autotrade only once it works.
-- Teleporter is limited (main cities, dungeon entrances, curated fields),
-  unlocked by discovery, priced in zeny; no WoE/instance/quest shortcuts.
+- Teleporter is the stock rAthena Warper adapted for Friheim: towns,
+  first field/dungeon map only and Eden Group HQ, priced in zeny. A
+  destination opens when EITHER the character meets its base level OR
+  the account has visited it. No guild castles/dungeons, instances or
+  special-area shortcuts.
 - UI plugins get no socket/credentials/raw state; every plugin intent is
   re-validated here as if the client were hostile — because it can be.
 - Downloads/data are pinned by manifest + hash on the launcher side; this
