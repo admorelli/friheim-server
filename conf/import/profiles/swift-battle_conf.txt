@@ -28,3 +28,7 @@ vip_bm_increase: 0
 // Without this, rAthena caps overcarry EXP at (previous level need - 1)
 // and discards the rest (Allan, 2026-12-25: Pupa on Storm).
 multi_level_up: yes
+// Mid/high only (Allan, 2026-12-26): healer offers the stock blessing
+// (Increase AGI + Blessing lvl 10, 4 min) for zeny; heal stays free.
+// Pure does not offer it. Price scales with this realm's drop rate.
+friheim_healer_buff_price: 1000

@@ -15,19 +15,28 @@
 
 -	script	Healer	-1,{
 
-	.@Price = 0;	// Zeny required for heal
-	.@Buffs = 0;	// Also buff players? (1: yes / 0: no)
+	.@Price = 0;	// Zeny required for heal (Friheim: healing is free)
+	// Friheim: optional blessing (Increase AGI + Blessing) for zeny,
+	// mid/high realms only; the price comes from the realm profile and
+	// 0 (Pure) means it is not offered at all.
+	.@BuffPrice = getbattleflag("friheim_healer_buff_price");
+	.@Buffs = 0;
 	.@Delay = 0;	// Heal delay, in seconds
 
 	if (@HD > gettimetick(2))
 		end;
-	if (.@Price) {
-		message strcharinfo(0), "Healing costs " + callfunc("F_InsertComma",.@Price) + " Zeny.";
-		if (Zeny < .@Price)
+	if (.@BuffPrice) {
+		.@choice = select("^0055FFHeal (free)^000000:Heal + Blessing (" + callfunc("F_InsertComma",.@BuffPrice) + " Zeny):^777777Cancel^000000");
+		if (.@choice == 3)
 			end;
-		if (select("^0055FFHeal^000000:^777777Cancel^000000") == 2)
-			end;
-		Zeny -= .@Price;
+		if (.@choice == 2) {
+			if (Zeny < .@BuffPrice)
+				message strcharinfo(0), "The blessing costs " + callfunc("F_InsertComma",.@BuffPrice) + " Zeny. Healing you for free instead.";
+			else {
+				Zeny -= .@BuffPrice;
+				.@Buffs = 1;
+			}
+		}
 	}
 	specialeffect2 EF_HEAL2;
 	percentheal 100,100;

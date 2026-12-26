@@ -379,6 +379,7 @@ struct Battle_Config
 	int32 equip_self_break_rate; //Natural & Penalty skills break rate
 	int32 equip_skill_break_rate; //Offensive skills break rate
 	int32 multi_level_up;
+	int32 friheim_healer_buff_price; // Friheim: zeny price of healer blessing, 0 = not offered (Pure)
 	int32 multi_level_up_base;
 	int32 multi_level_up_job;
 	int32 max_exp_gain_rate; //Max amount of exp bar % you can get in one go.
