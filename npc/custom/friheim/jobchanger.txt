@@ -5,3 +5,4 @@
 izlude,128,141,4	duplicate(Friheim Job Changer#j1)	Friheim Job Changer#j2	123
 izlude_a,194,208,4	duplicate(Friheim Job Changer#j1)	Friheim Job Changer#j3	123
 izlude_c,194,208,4	duplicate(Friheim Job Changer#j1)	Friheim Job Changer#j4	123
+moc_para01,42,18,4	duplicate(Friheim Job Changer#j1)	Friheim Job Changer#j5	123
