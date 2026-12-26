@@ -436,3 +436,22 @@ moc_para01,20,35,5	script	Office Assistant Neede	814,{
 function	script	F_HasEdenGroupMark	{
 	return (countitem(6219) > 0 || countitem(22508) > 0);
 }
+
+// Friheim: Eden gear quest kill counts scale by realm (Pure original,
+// Swift 2/3, Storm 1/2; Allan, 2026-12-26). Mirrors
+// quest_objective_required() in src/map/quest.cpp: ceil, minimum 1.
+function	script	F_EdenKillCount	{
+	.@num = getbattleflag("friheim_eden_kill_numerator");
+	.@den = getbattleflag("friheim_eden_kill_denominator");
+	if (.@num < 1 || .@den < 1 || .@num >= .@den)
+		return getarg(0);
+	.@required = (getarg(0) * .@num + .@den - 1) / .@den;
+	return .@required < 1 ? 1 : .@required;
+}
+
+// Friheim: on scaled realms Instructor Ur's stages run in order
+// (Comodo -> Glast Heim -> Einbroch -> Ice Dungeon) instead of jumping
+// by base level, which sent Storm players to Einbroch undergeared.
+function	script	F_EdenSequential	{
+	return getbattleflag("friheim_eden_kill_numerator") < getbattleflag("friheim_eden_kill_denominator");
+}

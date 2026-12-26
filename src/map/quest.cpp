@@ -746,6 +746,46 @@ int32 quest_update_objective_sub(block_list *bl, va_list ap)
 }
 
 /**
+ * Friheim: required kills for a quest objective.
+ * Eden Group equipment quests (Instructor Boya 7129-7158 and Instructor
+ * Ur 7215-7236 hunting steps) scale by the realm fraction
+ * friheim_eden_kill_numerator/denominator (Pure 1/1 original, Swift 2/3,
+ * Storm 1/2), rounded up, minimum 1. Every other quest is untouched.
+ * Because quest_check compares existing progress against this scaled
+ * requirement, an active quest already at or above it completes with no
+ * extra kills.
+ */
+int32 quest_objective_required( int32 quest_id, int32 count )
+{
+	switch (quest_id) {
+		case 7129: case 7130: case 7131: // Boya step 1 (desert)
+		case 7134: case 7135: case 7136: // Boya step 1 (culvert)
+		case 7139: case 7140: // Boya step 2 (ghost cave)
+		case 7143: case 7144: case 7145: // Boya step 2 (ant hell)
+		case 7148: case 7149: case 7150: // Boya step 3 (orc village)
+		case 7153: case 7154: // Boya step 3 (orc dungeon)
+		case 7157: case 7158: // Boya step 3 (undersea city)
+		case 7215: case 7216: // Ur: Comodo
+		case 7220: case 7221: // Ur: Glast Heim
+		case 7224: case 7226: case 7227: // Ur: Einbroch
+		case 7230: case 7231: // Ur: Ice Dungeon
+		case 7235: case 7236: // Ur: Ash Vacuum
+			break;
+		default:
+			return count;
+	}
+
+	int32 numerator = battle_config.friheim_eden_kill_numerator;
+	int32 denominator = battle_config.friheim_eden_kill_denominator;
+
+	if (numerator < 1 || denominator < 1 || numerator >= denominator)
+		return count;
+
+	int32 required = (count * numerator + denominator - 1) / denominator;
+	return required < 1 ? 1 : required;
+}
+
+/**
  * Updates the quest objectives for a character after killing a monster, including the handling of quest-granted drops.
  * @param sd: Character's data
  * @param mob_id: Monster ID
@@ -799,7 +839,7 @@ void quest_update_objective(map_session_data *sd, mob_data* md)
 					objective_check++;
 			}
 
-			if (objective_check == total_check && sd->quest_log[i].count[j] < qi->objectives[j]->count)  {
+			if (objective_check == total_check && sd->quest_log[i].count[j] < quest_objective_required(sd->quest_log[i].quest_id, qi->objectives[j]->count))  {
 				sd->quest_log[i].count[j]++;
 				sd->save_quest = true;
 				clif_quest_update_objective(sd, &sd->quest_log[i]);
@@ -915,7 +955,7 @@ int32 quest_check( const map_session_data* sd, int32 quest_id, e_quest_check_typ
 				int32 j;
 				std::shared_ptr<s_quest_db> qi = quest_search(sd->quest_log[i].quest_id);
 
-				ARR_FIND(0, qi->objectives.size(), j, sd->quest_log[i].count[j] < qi->objectives[j]->count);
+				ARR_FIND(0, qi->objectives.size(), j, sd->quest_log[i].count[j] < quest_objective_required(sd->quest_log[i].quest_id, qi->objectives[j]->count));
 				if (j == qi->objectives.size())
 					return 2;
 				if (sd->quest_log[i].time < (uint32)time(nullptr))

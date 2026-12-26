@@ -17946,7 +17946,7 @@ void clif_quest_send_list( const map_session_data* sd )
 #endif
 				WFIFOW(fd, offset) = sd->quest_log[i].count[j];
 				offset += 2;
-				WFIFOW(fd, offset) = qi->objectives[j]->count;
+				WFIFOW(fd, offset) = quest_objective_required(sd->quest_log[i].quest_id, qi->objectives[j]->count);
 				offset += 2;
 				if (mob && qi->objectives[j]->mob_id > 0)
 					safestrncpy(WFIFOCP(fd,offset), mob->jname.c_str(), NAME_LENGTH);
@@ -18087,7 +18087,7 @@ void clif_quest_add ( const map_session_data* sd, const quest *qd )
 	for (int32 i = 0, offset = 4; i < qi->objectives.size(); i++, offset += 12) {
 		WFIFOL(fd, offset) = qd->quest_id * 1000 + i;
 		WFIFOL(fd, offset + 4) = qi->objectives[i]->mob_id;
-		WFIFOW(fd, offset + 8) = qi->objectives[i]->count;
+		WFIFOW(fd, offset + 8) = quest_objective_required(qd->quest_id, qi->objectives[i]->count);
 		WFIFOW(fd, offset + 10) = qd->count[i];
 	}
 
@@ -18140,7 +18140,7 @@ void clif_quest_update_objective( const map_session_data* sd, const quest* qd )
 		WFIFOL(fd, offset) = qi->objectives[i]->mob_id;
 		offset += 4;
 #endif
-		WFIFOW(fd, offset) = qi->objectives[i]->count;
+		WFIFOW(fd, offset) = quest_objective_required(qd->quest_id, qi->objectives[i]->count);
 		offset += 2;
 		WFIFOW(fd, offset) = qd->count[i];
 		offset += 2;

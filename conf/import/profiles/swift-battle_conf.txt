@@ -32,3 +32,9 @@ multi_level_up: yes
 // (Increase AGI + Blessing lvl 10, 4 min) for zeny; heal stays free.
 // Pure does not offer it. Price scales with this realm's drop rate.
 friheim_healer_buff_price: 1000
+
+// Eden gear quests ask for two thirds of the original kills on this realm
+// (Allan, 2026-12-26); Pure keeps the original counts. Instructor Ur's
+// stages also run in order here instead of jumping by base level.
+friheim_eden_kill_numerator: 2
+friheim_eden_kill_denominator: 3

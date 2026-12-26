@@ -636,7 +636,7 @@ moc_fild11,180,253,5	script	Talking Dog#para03	972,{
 			mes "So people can use this oasis safer and more comfortably.";
 			next;
 			mes "[Talking Dog]";
-			mes "We should hunt at least 10 Condors, ok?";
+			mes "We should hunt at least "+callfunc("F_EdenKillCount",10)+" Condors, ok?";
 			mes "I will sleep for a while.";
 			mes "Krrrr woo bow...";
 			set para_suv01,2;
@@ -679,8 +679,8 @@ moc_fild11,180,253,5	script	Talking Dog#para03	972,{
 			mes "Just waving their tails when they grow up and biting people without any care!";
 			next;
 			mes "[Talking Dog]";
-			mes "You must hunt at least 10!";
-			mes "Exactly 10!";
+			mes "You must hunt at least "+callfunc("F_EdenKillCount",10)+"!";
+			mes "Exactly "+callfunc("F_EdenKillCount",10)+"!";
 			mes "Go go go!";
 			set para_suv01,3;
 			changequest 7129,7130;
@@ -689,7 +689,7 @@ moc_fild11,180,253,5	script	Talking Dog#para03	972,{
 		mes "[Talking Dog]";
 		mes "First lets follow the bald and noisy bird.";
 		mes "Yes Condors.";
-		mes "Kill 10 Condors. It seems to easy, right?";
+		mes "Kill "+callfunc("F_EdenKillCount",10)+" Condors. It seems to easy, right?";
 		mes "Oh, if you are tired I will help you.";
 		next;
 		mes "-When the dog barked, your HP and SP recovered.-";
@@ -716,7 +716,7 @@ moc_fild11,180,253,5	script	Talking Dog#para03	972,{
 			next;
 			mes "[Talking Dog]";
 			mes "It's the last step so let's make it simple";
-			mes "Just hunt 5!";
+			mes "Just hunt "+callfunc("F_EdenKillCount",5)+"!";
 			mes "Bow wow!";
 			set para_suv01,4;
 			changequest 7130,7131;
@@ -727,7 +727,7 @@ moc_fild11,180,253,5	script	Talking Dog#para03	972,{
 		mes "I am dog with a golden heart.";
 		next;
 		mes "[Talking Dog]";
-		mes "After hunting the 10 Desert Wolves come back again.";
+		mes "After hunting the "+callfunc("F_EdenKillCount",10)+" Desert Wolves come back again.";
 		mes "Oh, if you are tired I will help you.";
 		next;
 		mes "-When the dog barked, your HP and SP recovered.-";
@@ -770,7 +770,7 @@ moc_fild11,180,253,5	script	Talking Dog#para03	972,{
 			close;
 		}
 		mes "[Talking Dog]";
-		mes "Let's hunt only 5 Scorpions.";
+		mes "Let's hunt only "+callfunc("F_EdenKillCount",5)+" Scorpions.";
 		mes "So we can make peace in this oasis.";
 		next;
 		mes "[Talking Dog]";
@@ -883,7 +883,7 @@ prt_sewb1,131,262,3	script	Timid Cat#para04	422,{
 			mes "[Timid Cat]";
 			mes "Did you come here to have a battle?";
 			mes "Hunt those Thief Bugs, hurry up!";
-			mes "Hunt at least 10!";
+			mes "Hunt at least "+callfunc("F_EdenKillCount",10)+"!";
 			mes "Meooow!";
 			next;
 			mes "[Timid Cat]";
@@ -911,7 +911,7 @@ prt_sewb1,131,262,3	script	Timid Cat#para04	422,{
 			next;
 			mes "[Timid Cat]";
 			mes "For our members joining this mission.";
-			mes "Hunt 10 Tarou.";
+			mes "Hunt "+callfunc("F_EdenKillCount",10)+" Tarou.";
 			mes "Easy, ain't it?";
 			next;
 			mes "[Timid Cat]";
@@ -921,7 +921,7 @@ prt_sewb1,131,262,3	script	Timid Cat#para04	422,{
 			next;
 			mes "[Timid Cat]";
 			mes "Training missions are hard and anoying.";
-			mes "So go hurry and hunt 10 Tarou.";
+			mes "So go hurry and hunt "+callfunc("F_EdenKillCount",10)+" Tarou.";
 			set para_suv01,8;
 			changequest 7134,7135;
 			close;
@@ -950,7 +950,7 @@ prt_sewb1,131,262,3	script	Timid Cat#para04	422,{
 			mes "[Timid Cat]";
 			mes "Familiars will bite you so be careful.";
 			mes "They are mean.";
-			mes "They scare me so just hunt 5 and that should be enough.";
+			mes "They scare me so just hunt "+callfunc("F_EdenKillCount",5)+" and that should be enough.";
 			next;
 			mes "[Timid Cat]";
 			mes "That will show me that you are brave.";
@@ -1074,7 +1074,7 @@ pay_arche,41,136,3	script	Eden Member Karl#para05	904,{
 		next;
 		mes "[Karl]";
 		mes "Skeletons are one of the basic undead classes.";
-		mes "Undead never ever. Hunt 15 undead Skeletons.";
+		mes "Undead never ever. Hunt "+callfunc("F_EdenKillCount",15)+" undead Skeletons.";
 		next;
 		mes "[Karl]";
 		mes "If you feel like you're in danger don't hesitate to just leave.";
@@ -1104,7 +1104,7 @@ pay_arche,41,136,3	script	Eden Member Karl#para05	904,{
 			next;
 			mes "[Karl]";
 			mes "Ok if you're ready go and kill those Poporings.";
-			mes "You should hunt 10 of them.";
+			mes "You should hunt "+callfunc("F_EdenKillCount",10)+" of them.";
 			next;
 			set para_suv01,15;
 			changequest 7139,7140;
@@ -1223,7 +1223,7 @@ anthell01,29,264,5	script	Eden Member Cloud#para06	899,{
 			next;
 			mes "[Cloud]";
 			mes "In the case of ants, they assist eachother when attacked.";
-			mes "Be careful and kill 15 Pierre ants.";
+			mes "Be careful and kill "+callfunc("F_EdenKillCount",15)+" Pierre ants.";
 			set para_suv01,18;
 			changequest 7142,7143;
 			close;
@@ -1257,7 +1257,7 @@ anthell01,29,264,5	script	Eden Member Cloud#para06	899,{
 			next;
 			mes "[Cloud]";
 			mes "Ain't it more fun this way?";
-			mes "Hey, now your next target is 15 Andre!";
+			mes "Hey, now your next target is "+callfunc("F_EdenKillCount",15)+" Andre!";
 			mes "You are strong so it will be fine!";
 			next;
 			mes "[Cloud]";
@@ -1298,7 +1298,7 @@ anthell01,29,264,5	script	Eden Member Cloud#para06	899,{
 			next;
 			mes "[Cloud]";
 			mes "If somebody falls into Ant Hell it might be a bit safer than before.";
-			mes "Now it's the last step so cheer up and let's kill 10 Vitata.";
+			mes "Now it's the last step so cheer up and let's kill "+callfunc("F_EdenKillCount",10)+" Vitata.";
 			next;
 			mes "[Cloud]";
 			mes "If you feel you're in too much danger. Just come back.";
@@ -1414,7 +1414,7 @@ in_orcs01,38,175,3	script	Eden Member Hooksha	803,{
 		next;
 		mes "[Hooksha]";
 		mes "It's better to kill them before they grow up.";
-		mes "Hunt 10 Orc Babies.";
+		mes "Hunt "+callfunc("F_EdenKillCount",10)+" Orc Babies.";
 		mes "Don't pity them because when they grow up they become aggressive Orc Warriors.";
 		next;
 		mes "[Hooksha]";
@@ -1439,7 +1439,7 @@ in_orcs01,38,175,3	script	Eden Member Hooksha	803,{
 			mes "When you were fighting Orc Babies, you probably have been attacked by them.";
 			next;
 			mes "[Hooksha]";
-			mes "Now it's time to hunt 10 Orc Warriors.";
+			mes "Now it's time to hunt "+callfunc("F_EdenKillCount",10)+" Orc Warriors.";
 			mes "If you are in trouble just come back here to safety.";
 			mes "Do you understand?";
 			set para_suv01,26;
@@ -1468,7 +1468,7 @@ in_orcs01,38,175,3	script	Eden Member Hooksha	803,{
 			next;
 			mes "[Hooksha]";
 			mes "But you don't need to kill all of them.";
-			mes "Go and hunt 10 Orc Ladies.";
+			mes "Go and hunt "+callfunc("F_EdenKillCount",10)+" Orc Ladies.";
 			next;
 			mes "[Hooksha]";
 			mes "You can already feel the strong power from outside...";
@@ -1545,7 +1545,7 @@ in_orcs01,38,175,3	script	Eden Member Hooksha	803,{
 		mes "Now hunt those undead monsters down there.";
 		next;
 		mes "[Hooksha]";
-		mes "Try to hunt 20 Orc zombies in the dungeon.";
+		mes "Try to hunt "+callfunc("F_EdenKillCount",20)+" Orc zombies in the dungeon.";
 		mes "They are really well organized.";
 		next;
 		mes "[Hooksha]";
@@ -1566,7 +1566,7 @@ in_orcs01,38,175,3	script	Eden Member Hooksha	803,{
 			next;
 			mes "[Hooksha]";
 			mes "The next target is the Orc Skeleton who was walking next to the Orc Zombies.";
-			mes "Hunt 20 Orc Skeletons.";
+			mes "Hunt "+callfunc("F_EdenKillCount",20)+" Orc Skeletons.";
 			next;
 			mes "[Hooksha]";
 			mes "It's the last step of the training mission in the Orc Dungeon.";
@@ -1574,7 +1574,7 @@ in_orcs01,38,175,3	script	Eden Member Hooksha	803,{
 			next;
 			mes "[Hooksha]";
 			mes "Ok, cheer up and see you again.";
-			mes "Hunt 20 Orc Skeletons.";
+			mes "Hunt "+callfunc("F_EdenKillCount",20)+" Orc Skeletons.";
 			set para_suv01,31;
 			changequest 7153,7154;
 			close;
@@ -1677,7 +1677,7 @@ iz_dun04,43,46,3	script	Eden Member Callandiva	745,{
 		mes "He is called a Merman and is a really professional warrior.";
 		next;
 		mes "[Callandiva]";
-		mes "Okay, go and hunt 15 Merman.";
+		mes "Okay, go and hunt "+callfunc("F_EdenKillCount",15)+" Merman.";
 		mes "That will be your 1st training mission here.";
 		set para_suv01,34;
 		changequest 7156,7157;
@@ -1701,7 +1701,7 @@ iz_dun04,43,46,3	script	Eden Member Callandiva	745,{
 			mes "Now, it's time to fight with a real magician!";
 			next;
 			mes "[Callandiva]";
-			mes "Try avoiding the Mermans and hunt 10 Strouf, kill them.";
+			mes "Try avoiding the Mermans and hunt "+callfunc("F_EdenKillCount",10)+" Strouf, kill them.";
 			set para_suv01,35;
 			changequest 7157,7158;
 			close;
@@ -2475,6 +2475,25 @@ moc_para01,23,35,5	script	Instructor Ur#2nd01	4_M_KNIGHT_BLACK,{
 		mes "Raim's a good guy.";
 		mes "Hahaha..";
 	}
+	else if (callfunc("F_EdenSequential") && para_2nd01 >= 7 && para_2nd02 == 0) {
+		// Friheim: this realm runs Ur's stages in order. A character sent
+		// straight to Glast Heim/Einbroch/Ice Dungeon by base level before
+		// this rule (no stage ever reported) restarts at Comodo so the
+		// gear progression keeps up. Pure is untouched.
+		mes "Hold on. On this server my training stages run in order:";
+		mes "Comodo, then Glast Heim, then Einbroch, then the Ice Dungeon.";
+		next;
+		mes "[Instructor Ur]";
+		mes "You were sent ahead by level, so let's start where the";
+		mes "equipment progression starts: Comodo. Look for Romeo in";
+		mes "the cave north of Comodo, then come back alive.";
+		for (.@qid = 7219; .@qid <= 7237; .@qid++) {
+			if (isbegin_quest(.@qid) > 0)
+				erasequest .@qid;
+		}
+		para_2nd01 = 1;
+		setquest 7214;// Advanced Training at Comodo
+	}
 	else if (para_2nd01 == 0) {
 		mes "Hello?";
 		mes "Do you need help?";
@@ -2514,7 +2533,7 @@ moc_para01,23,35,5	script	Instructor Ur#2nd01	4_M_KNIGHT_BLACK,{
 			mes "[Instructor Ur]";
 			mes "Sorry, but your basic level should be at least 60 to help with these missions.";
 		}
-		else if (BaseLevel < 70) {
+		else if (BaseLevel < 70 || callfunc("F_EdenSequential")) {
 			mes "Ok, I guess you're the bare minimum level for these missions.";
 			next;
 			mes "[Instructor Ur]";
@@ -2604,7 +2623,7 @@ moc_para01,23,35,5	script	Instructor Ur#2nd01	4_M_KNIGHT_BLACK,{
 				mes "Which location would suit you...?";
 				next;
 				mes "[Instructor Ur]";
-				if (BaseLevel < 80) {
+				if (BaseLevel < 80 || callfunc("F_EdenSequential")) {
 					mes "Ah, this place should be good!";
 					mes "Do you know where Glast Heim is?";
 					mes "If it wasn't for that terrible accident, Glast Heim would still be";
@@ -2675,7 +2694,7 @@ moc_para01,23,35,5	script	Instructor Ur#2nd01	4_M_KNIGHT_BLACK,{
 				mes "Let me see....";
 				next;
 				mes "[Instructor Ur]";
-				if (BaseLevel < 90)
+				if (BaseLevel < 90 || callfunc("F_EdenSequential"))
 					callsub S_Quest7990;
 				else
 					callsub S_Quest89100;
@@ -2831,7 +2850,7 @@ S_Quest7990:
 	return;
 
 S_Quest89100:
-	if (BaseLevel < 100) {
+	if (BaseLevel < 100 || callfunc("F_EdenSequential")) {
 		mes "Uh-huh....";
 		mes "Hmm...";
 		mes "You seem like a cool-headed person. What do you think about the ice caves?";
@@ -2939,11 +2958,11 @@ comodo,173,354,5	script	Dispatched Instructor#02	1_M_JOBTESTER,{
 			next;
 			mes "[Romeo]";
 			mes "And instead of just walking out,";
-			mes "Let's kill about 10 Stalactic Golems on the way out.";
+			mes "Let's kill about "+callfunc("F_EdenKillCount",10)+" Stalactic Golems on the way out.";
 			next;
 			mes "[Romeo]";
 			mes "So that, travelers coming from the north can safely walk through.";
-			mes "Remember, 10 Stalactic Golems. Then come to the other side of northern part of the cave";
+			mes "Remember, "+callfunc("F_EdenKillCount",10)+" Stalactic Golems. Then come to the other side of northern part of the cave";
 			next;
 			mes "[Romeo]";
 			mes "I'll be waiting outside.";
@@ -2954,7 +2973,7 @@ comodo,173,354,5	script	Dispatched Instructor#02	1_M_JOBTESTER,{
 		}
 		else {
 			mes "As a test of the difficulty of this cave";
-			mes "Go defeat 3 Stalactic Golems.";
+			mes "Go defeat "+callfunc("F_EdenKillCount",3)+" Stalactic Golems.";
 			mes "Watch out for other monsters as well.";
 			next;
 			mes "[Romeo]";
@@ -3106,7 +3125,7 @@ glast_01,195,131,5	script	Dispatched Instructor#03	4_F_SISTER,{
 		mes "They look like demons, but we can't tell for sure...";
 		next;
 		mes "[Johan]";
-		mes "Defeat 20 Wraiths.";
+		mes "Defeat "+callfunc("F_EdenKillCount",20)+" Wraiths.";
 		mes "I'll assist you from here!";
 		para_2nd01 = 8;
 		erasequest 7219;// Advanced Training at Glast Heim
@@ -3125,7 +3144,7 @@ glast_01,195,131,5	script	Dispatched Instructor#03	4_F_SISTER,{
 			next;
 			mes "[Johan]";
 			mes "Let's take care of these Evil Druids this time.";
-			mes "10 of them.";
+			mes ""+callfunc("F_EdenKillCount",10)+" of them.";
 			mes "You can do it right?";
 			mes "I believe in you!";
 			para_2nd01 = 9;
@@ -3134,7 +3153,7 @@ glast_01,195,131,5	script	Dispatched Instructor#03	4_F_SISTER,{
 			getexp 20000,20000;
 		}
 		else {
-			mes "20 Wraiths!";
+			mes ""+callfunc("F_EdenKillCount",20)+" Wraiths!";
 			mes "I'll watch your back!.";
 			mes "... Of.. Course.. I'll fight too!";
 			npcskill "AL_HEAL",10,99,60;
@@ -3166,7 +3185,7 @@ glast_01,195,131,5	script	Dispatched Instructor#03	4_F_SISTER,{
 			getexp 20000,20000;
 		}
 		else {
-			mes "10 Evil Druids!";
+			mes ""+callfunc("F_EdenKillCount",10)+" Evil Druids!";
 			mes "I'll watch your back, like last time.";
 			mes "... Of... Course... I'll fight them too!";
 			npcskill "AL_HEAL",10,99,60;
@@ -3219,7 +3238,7 @@ ein_fild08,172,359,3	script	Dispatched Instructor#04	4_M_4THPRIN1,{
 		next;
 		mes "[Kiren]";
 		mes "Let's defeat some of them as a warm up.";
-		mes "There are plenty of them around here. 30 shouldn't be too hard right?";
+		mes "There are plenty of them around here. "+callfunc("F_EdenKillCount",30)+" shouldn't be too hard right?";
 		next;
 		mes "[Kiren]";
 		mes "I'm not holding a grudge just because they ate my lunch.";
@@ -3250,7 +3269,7 @@ ein_fild08,172,359,3	script	Dispatched Instructor#04	4_M_4THPRIN1,{
 			mes "The cause for the pollution... Find it and destroy it.";
 			next;
 			mes "[Kiren]";
-			mes "30 Venomous and 5 Teddy Bears.";
+			mes ""+callfunc("F_EdenKillCount",30)+" Venomous and "+callfunc("F_EdenKillCount",5)+" Teddy Bears.";
 			mes "That should be good enough.";
 			next;
 			mes "[Kiren]";
@@ -3387,7 +3406,7 @@ ice_dun01,154,13,5	script	Dispatched Instructor#05	4_F_JOB_BLACKSMITH,{
 			mes "[Naomi]";
 			mes "Now, what have I happened to do next.";
 			mes "Those Siromas seem to be growing at a faster rate.";
-			mes "As before go and hunt 30 more Siromas and bring me some materials.";
+			mes "As before go and hunt "+callfunc("F_EdenKillCount",30)+" more Siromas and bring me some materials.";
 			next;
 			mes "[Naomi]";
 			mes "And get this... Well...";
@@ -3423,7 +3442,7 @@ ice_dun01,154,13,5	script	Dispatched Instructor#05	4_F_JOB_BLACKSMITH,{
 		}
 		else {
 			mes "The biggest stumbling block is dealing with the Siromas.";
-			mes "Have you hunted 30 yet?";
+			mes "Have you hunted "+callfunc("F_EdenKillCount",30)+" yet?";
 			next;
 			mes "[Naomi]";
 			mes "Oh, you want help recovering your HP/SP huh?";
@@ -3464,7 +3483,7 @@ ice_dun01,154,13,5	script	Dispatched Instructor#05	4_F_JOB_BLACKSMITH,{
 			getexp 40000,40000;
 		}
 		else {
-			mes "Have you finished hunting the 30 Siroma yet?";
+			mes "Have you finished hunting the "+callfunc("F_EdenKillCount",30)+" Siroma yet?";
 			mes "You've already done it once so this shouldn't be difficult...";
 			next;
 			mes "[Naomi]";
@@ -3696,7 +3715,7 @@ spl_fild02,377,149,3	script	Dispatched Instructor#08	4_M_DST_MASTER,{
 		next;
 		mes "[Mine]";
 		mes "Ok here's the deal.";
-		mes "I'm supposed to hunt those Pinguiculas. Just 5 of 'em.";
+		mes "I'm supposed to hunt those Pinguiculas. Just "+callfunc("F_EdenKillCount",5)+" of 'em.";
 		mes "But you'll do that for me yeah?";
 		next;
 		mes "[Mine]";
@@ -3720,7 +3739,7 @@ spl_fild02,377,149,3	script	Dispatched Instructor#08	4_M_DST_MASTER,{
 			getexp 50000,50000;
 		}
 		else {
-			mes "Come on 5 Pinguicula.";
+			mes "Come on "+callfunc("F_EdenKillCount",5)+" Pinguicula.";
 			mes "Really how did you get here then?";
 			next;
 			mes "[Mine]";

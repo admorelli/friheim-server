@@ -380,6 +380,8 @@ struct Battle_Config
 	int32 equip_skill_break_rate; //Offensive skills break rate
 	int32 multi_level_up;
 	int32 friheim_healer_buff_price; // Friheim: zeny price of healer blessing, 0 = not offered (Pure)
+	int32 friheim_eden_kill_numerator; // Friheim: Eden gear quest kill fraction numerator (Pure 1, Swift 2, Storm 1)
+	int32 friheim_eden_kill_denominator; // Friheim: Eden gear quest kill fraction denominator (Pure 1, Swift 3, Storm 2)
 	int32 multi_level_up_base;
 	int32 multi_level_up_job;
 	int32 max_exp_gain_rate; //Max amount of exp bar % you can get in one go.
