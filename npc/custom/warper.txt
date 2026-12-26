@@ -164,8 +164,16 @@ function Go {
 	else
 		.@cost = 500;
 	.@cost = ((.@cost + 99) / 100) * 100;
-	.@visited = .@deep ? false : FriheimWarpVisited(.@i);
-	.@name$ = .@deep ? .@map$ : .FriheimWarpName$[.@i];
+	// No ternary here: the script engine evaluates both branches, so
+	// .FriheimWarpName$[-1] on deep floors killed the script before
+	// close and left the menu stuck open (Churchyard, 2026-12-26).
+	if (.@deep) {
+		.@visited = false;
+		.@name$ = .@map$;
+	} else {
+		.@visited = FriheimWarpVisited(.@i);
+		.@name$ = .FriheimWarpName$[.@i];
+	}
 	if (BaseLevel < .@level && !.@visited) {
 		mes "[Warper]";
 		mes "^777777" + .@name$ + "^000000 is locked.";
