@@ -6,7 +6,9 @@
 //= orders with zeny escrow, offline sales, claims and history.
 //= Items and zeny are held in SQL escrow tables; the client
 //= window only sends intents (@ah / NPC dialogue) and this
-//= script re-validates everything. 5% sale tax is the zeny
+//= script re-validates everything. The graphical window
+//= (CZ 0x0F01 intent / ZC 0x0F02 data, OnAhWindow below)
+//= uses the same rules. 5% sale tax is the zeny
 //= sink. Listings/orders expire after 7 days and return via
 //= claims. Nothing here is pay-to-win: zeny only.
 //============================================================
@@ -511,6 +513,313 @@ S_History:
 	for (.@i = 0; .@i < .@n; .@i++)
 		mes (.@kind$[.@i] == "buy" ? "Bought " : "Sold ") + getitemname(.@item[.@i]) + " x" + .@amt[.@i] + " @ " + callfunc("F_InsertComma", .@price[.@i]) + "z (" + .@who$[.@i] + ")";
 	return;
+
+// ---- graphical window protocol (CZ 0x0F01 intent / ZC 0x0F02 data) ----
+// The client window sends one tab-separated intent; this handler
+// re-validates everything exactly like the dialogue flows above and
+// answers with BEGIN/ROW/END data lines via friheim_ah_send, so no
+// Auction House traffic ever reaches the chat window.
+//   intent:  open | browse<TAB>term | sell | orders | mine | claims | history
+//            buy<TAB>listing_id<TAB>qty | list<TAB>inv_idx<TAB>qty<TAB>price
+//            order_create<TAB>item_id<TAB>qty<TAB>price
+//            order_sell<TAB>order_id<TAB>qty | order_cancel<TAB>order_id
+//            cancel<TAB>listing_id | claim<TAB>claim_id | claim_all
+//   data:    BEGIN<TAB>tab<TAB>status
+//            ROW<TAB>kind<TAB>id<TAB>item_id<TAB>name<TAB>amount<TAB>price<TAB>extra<TAB>refine
+//            END
+OnAhWindow:
+	.@payload$ = @ahw_payload$;
+	@ahw_payload$ = "";
+	explode(.@p$, .@payload$, "\t");
+	.@verb$ = .@p$[0];
+	if (.@verb$ == "open" || .@verb$ == "browse") {
+		@ahw_term$ = getarraysize(.@p$) > 1 ? .@p$[1] : "";
+		callsub S_WBrowse, "";
+	} else if (.@verb$ == "sell") {
+		callsub S_WSell, "";
+	} else if (.@verb$ == "orders") {
+		callsub S_WOrders, "";
+	} else if (.@verb$ == "mine") {
+		callsub S_WMine, "";
+	} else if (.@verb$ == "claims") {
+		callsub S_WClaims, "";
+	} else if (.@verb$ == "history") {
+		callsub S_WHistory, "";
+	} else if (.@verb$ == "buy") {
+		callsub S_WBuy, atoi(.@p$[1]), atoi(.@p$[2]);
+	} else if (.@verb$ == "list") {
+		callsub S_WList, atoi(.@p$[1]), atoi(.@p$[2]), atoi(.@p$[3]);
+	} else if (.@verb$ == "order_create") {
+		callsub S_WOrderCreate, atoi(.@p$[1]), atoi(.@p$[2]), atoi(.@p$[3]);
+	} else if (.@verb$ == "order_sell") {
+		callsub S_WOrderSell, atoi(.@p$[1]), atoi(.@p$[2]);
+	} else if (.@verb$ == "order_cancel") {
+		callsub S_WOrderCancel, atoi(.@p$[1]);
+	} else if (.@verb$ == "cancel") {
+		callsub S_WCancel, atoi(.@p$[1]);
+	} else if (.@verb$ == "claim") {
+		callsub S_WClaim, atoi(.@p$[1]);
+	} else if (.@verb$ == "claim_all") {
+		callsub S_WClaim, 0;
+	}
+	end;
+
+// Each S_W* tab sender takes a status line ("" for the default hint)
+// and always sends a full fresh snapshot after any action.
+S_WBrowse:
+	.@status$ = getarg(0);
+	if (.@status$ == "")
+		.@status$ = "Cheapest first. Price is per unit; 5% tax is paid by the seller.";
+	friheim_ah_send "BEGIN\tbrowse\t" + .@status$;
+	.@term$ = @ahw_term$;
+	.@n = query_sql("SELECT `id`,`account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine` FROM `friheim_ah_listing` WHERE `status`='active' AND `amount`>0 ORDER BY `price` ASC LIMIT 200", .@id, .@acc, .@seller$, .@item, .@amt, .@price, .@ref);
+	.@shown = 0;
+	for (.@i = 0; .@i < .@n && .@shown < 50; .@i++) {
+		if (.@term$ != "" && atoi(.@term$) != .@item[.@i] && compare(strtolower(getitemname(.@item[.@i])), strtolower(.@term$)) == 0)
+			continue;
+		friheim_ah_send "ROW\tlisting\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@seller$[.@i] + "\t" + .@ref[.@i];
+		.@shown++;
+	}
+	friheim_ah_send "END";
+	return;
+
+S_WSell:
+	.@status$ = getarg(0);
+	if (.@status$ == "")
+		.@status$ = "Pick an item, set quantity and price per unit, then List. 5% tax on sale; 7 days.";
+	friheim_ah_send "BEGIN\tsell\t" + .@status$;
+	getinventorylist;
+	.@shown = 0;
+	for (.@i = 0; .@i < @inventorylist_count && .@shown < 50; .@i++) {
+		if (@inventorylist_equip[.@i] != 0 || @inventorylist_bound[.@i] != 0 || @inventorylist_expire[.@i] != 0)
+			continue;
+		friheim_ah_send "ROW\tinv\t" + @inventorylist_idx[.@i] + "\t" + @inventorylist_id[.@i] + "\t" + getitemname(@inventorylist_id[.@i]) + "\t" + @inventorylist_amount[.@i] + "\t0\t\t" + @inventorylist_refine[.@i];
+		.@shown++;
+	}
+	friheim_ah_send "END";
+	return;
+
+S_WOrders:
+	.@status$ = getarg(0);
+	if (.@status$ == "")
+		.@status$ = "Sell into a buy order, or create one: item ID, quantity, price. Zeny is escrowed up front.";
+	friheim_ah_send "BEGIN\torders\t" + .@status$;
+	.@n = query_sql("SELECT `id`,`account_id`,`buyer_name`,`item_id`,`amount`,`price` FROM `friheim_ah_order` WHERE `status`='active' AND `amount`>0 ORDER BY `price` DESC LIMIT 50", .@id, .@acc, .@buyer$, .@item, .@amt, .@price);
+	for (.@i = 0; .@i < .@n; .@i++) {
+		.@kind$ = .@acc[.@i] == getcharid(3) ? "myorder" : "order";
+		friheim_ah_send "ROW\t" + .@kind$ + "\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@buyer$[.@i] + "\t0";
+	}
+	friheim_ah_send "END";
+	return;
+
+S_WMine:
+	.@status$ = getarg(0);
+	if (.@status$ == "")
+		.@status$ = "Your storefront (max 20 listings). Cancel returns items under Claims.";
+	friheim_ah_send "BEGIN\tmine\t" + .@status$;
+	.@n = query_sql("SELECT `id`,`item_id`,`amount`,`price`,`refine` FROM `friheim_ah_listing` WHERE `account_id`=" + getcharid(3) + " AND `status`='active' ORDER BY `id` DESC LIMIT 20", .@id, .@item, .@amt, .@price, .@ref);
+	for (.@i = 0; .@i < .@n; .@i++)
+		friheim_ah_send "ROW\tmine\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t\t" + .@ref[.@i];
+	friheim_ah_send "END";
+	return;
+
+S_WClaims:
+	.@status$ = getarg(0);
+	if (.@status$ == "")
+		.@status$ = "Sale proceeds, returns and filled buy orders wait here.";
+	friheim_ah_send "BEGIN\tclaims\t" + .@status$;
+	.@n = query_sql("SELECT `id`,`kind`,`zeny`,`item_id`,`amount`,`note` FROM `friheim_ah_claim` WHERE `account_id`=" + getcharid(3) + " ORDER BY `id` ASC LIMIT 50", .@id, .@kind$, .@zeny, .@item, .@amt, .@note$);
+	for (.@i = 0; .@i < .@n; .@i++) {
+		if (.@kind$[.@i] == "zeny")
+			friheim_ah_send "ROW\tclaim_zeny\t" + .@id[.@i] + "\t0\t" + .@note$[.@i] + "\t1\t" + .@zeny[.@i] + "\t\t0";
+		else
+			friheim_ah_send "ROW\tclaim_item\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t0\t" + .@note$[.@i] + "\t0";
+	}
+	friheim_ah_send "END";
+	return;
+
+S_WHistory:
+	.@status$ = getarg(0);
+	if (.@status$ == "")
+		.@status$ = "Your recent Auction House trades.";
+	friheim_ah_send "BEGIN\thistory\t" + .@status$;
+	.@n = query_sql("SELECT `kind`,`item_id`,`amount`,`price`,`counterpart` FROM `friheim_ah_history` WHERE `account_id`=" + getcharid(3) + " ORDER BY `id` DESC LIMIT 50", .@kind$, .@item, .@amt, .@price, .@who$);
+	for (.@i = 0; .@i < .@n; .@i++)
+		friheim_ah_send "ROW\thist_" + .@kind$[.@i] + "\t0\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@who$[.@i] + "\t0";
+	friheim_ah_send "END";
+	return;
+
+// ---- window actions: same validation and atomic escrow moves as the
+// dialogue flows; the reply is always a fresh tab snapshot + status ----
+S_WBuy:
+	.@id = getarg(0);
+	.@qty = getarg(1);
+	.@n = query_sql("SELECT `account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`card1`,`card2`,`card3`,`card4` FROM `friheim_ah_listing` WHERE `id`=" + .@id + " AND `status`='active'", .@acc, .@seller$, .@item, .@amt, .@price, .@ref, .@c1, .@c2, .@c3, .@c4);
+	if (.@n != 1) { callsub S_WBrowse, "That listing is gone."; return; }
+	if (.@acc[0] == getcharid(3)) { callsub S_WBrowse, "That is your own listing. Cancel it under Mine."; return; }
+	if (.@qty < 1 || .@qty > .@amt[0]) { callsub S_WBrowse, "Invalid quantity."; return; }
+	.@total = .@qty * .@price[0];
+	if (Zeny < .@total) { callsub S_WBrowse, "You need " + callfunc("F_InsertComma", .@total) + "z."; return; }
+	if (!checkweight(.@item[0], .@qty)) { callsub S_WBrowse, "You cannot carry that."; return; }
+	query_sql "UPDATE `friheim_ah_listing` SET `amount`=`amount`-" + .@qty + " WHERE `id`=" + .@id + " AND `status`='active' AND `amount`>=" + .@qty;
+	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
+	if (.@rows[0] != 1) { callsub S_WBrowse, "That listing just sold out."; return; }
+	Zeny -= .@total;
+	.@n2 = query_sql("SELECT `identify`,`attribute`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`amount` FROM `friheim_ah_listing` WHERE `id`=" + .@id, .@ident, .@attr, .@grade, .@o1, .@o1v, .@o1p, .@o2, .@o2v, .@o2p, .@o3, .@o3v, .@o3p, .@o4, .@o4v, .@o4p, .@o5, .@o5v, .@o5p, .@left);
+	setarray .@oid[0], .@o1[0], .@o2[0], .@o3[0], .@o4[0], .@o5[0];
+	setarray .@oval[0], .@o1v[0], .@o2v[0], .@o3v[0], .@o4v[0], .@o5v[0];
+	setarray .@oparam[0], .@o1p[0], .@o2p[0], .@o3p[0], .@o4p[0], .@o5p[0];
+	getitem4 .@item[0], .@qty, .@ident[0], .@ref[0], .@attr[0], .@c1[0], .@c2[0], .@c3[0], .@c4[0], .@grade[0], .@oid, .@oval, .@oparam;
+	.@proceeds = .@total - (.@total * 5 / 100);
+	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`zeny`,`note`,`created_at`) VALUES (" + .@acc[0] + ",'zeny'," + .@proceeds + ",'Sale: " + escape_sql(getitemname(.@item[0])) + " x" + .@qty + "'," + gettimetick(2) + ")";
+	if (.@left[0] == 0)
+		query_sql "UPDATE `friheim_ah_listing` SET `status`='sold' WHERE `id`=" + .@id;
+	query_sql "INSERT INTO `friheim_ah_history` (`account_id`,`kind`,`item_id`,`amount`,`price`,`counterpart`,`created_at`) VALUES (" + getcharid(3) + ",'buy'," + .@item[0] + "," + .@qty + "," + .@price[0] + ",'" + escape_sql(.@seller$[0]) + "'," + gettimetick(2) + "),(" + .@acc[0] + ",'sell'," + .@item[0] + "," + .@qty + "," + .@price[0] + ",'" + escape_sql(strcharinfo(0)) + "'," + gettimetick(2) + ")";
+	callsub S_WBrowse, "Bought " + .@qty + " x " + getitemname(.@item[0]) + " for " + callfunc("F_InsertComma", .@total) + "z.";
+	return;
+
+S_WList:
+	.@idx = getarg(0);
+	.@qty = getarg(1);
+	.@price = getarg(2);
+	.@acc = getcharid(3);
+	.@n = query_sql("SELECT COUNT(*) FROM `friheim_ah_listing` WHERE `account_id`=" + .@acc + " AND `status`='active'", .@cnt);
+	if (.@cnt[0] >= 20) { callsub S_WSell, "Your storefront is full (20 listings)."; return; }
+	if (.@price < 1 || .@price > 500000000) { callsub S_WSell, "Price must be 1 to 500,000,000z."; return; }
+	getinventorylist;
+	.@found = -1;
+	for (.@j = 0; .@j < @inventorylist_count; .@j++) {
+		if (@inventorylist_idx[.@j] == .@idx && @inventorylist_equip[.@j] == 0 && @inventorylist_bound[.@j] == 0 && @inventorylist_expire[.@j] == 0) {
+			.@found = .@j;
+			break;
+		}
+	}
+	if (.@found < 0) { callsub S_WSell, "That item is no longer available."; return; }
+	.@j = .@found;
+	if (.@qty < 1 || .@qty > @inventorylist_amount[.@j]) { callsub S_WSell, "Invalid quantity."; return; }
+	.@item = @inventorylist_id[.@j];
+	.@now = gettimetick(2);
+	query_sql "INSERT INTO `friheim_ah_listing` (`account_id`,`char_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`status`,`created_at`,`expires_at`) VALUES (" + .@acc + "," + getcharid(0) + ",'" + escape_sql(strcharinfo(0)) + "'," + .@item + "," + .@qty + "," + .@price + "," + @inventorylist_refine[.@j] + "," + @inventorylist_identify[.@j] + "," + @inventorylist_attribute[.@j] + "," + @inventorylist_card1[.@j] + "," + @inventorylist_card2[.@j] + "," + @inventorylist_card3[.@j] + "," + @inventorylist_card4[.@j] + "," + @inventorylist_enchantgrade[.@j] + "," + @inventorylist_option_id1[.@j] + "," + @inventorylist_option_value1[.@j] + "," + @inventorylist_option_parameter1[.@j] + "," + @inventorylist_option_id2[.@j] + "," + @inventorylist_option_value2[.@j] + "," + @inventorylist_option_parameter2[.@j] + "," + @inventorylist_option_id3[.@j] + "," + @inventorylist_option_value3[.@j] + "," + @inventorylist_option_parameter3[.@j] + "," + @inventorylist_option_id4[.@j] + "," + @inventorylist_option_value4[.@j] + "," + @inventorylist_option_parameter4[.@j] + "," + @inventorylist_option_id5[.@j] + "," + @inventorylist_option_value5[.@j] + "," + @inventorylist_option_parameter5[.@j] + ",'active'," + .@now + "," + (.@now + 604800) + ")";
+	delitemidx @inventorylist_idx[.@j], .@qty;
+	callsub S_WSell, "Listed " + .@qty + " x " + getitemname(.@item) + " at " + callfunc("F_InsertComma", .@price) + "z each.";
+	return;
+
+S_WOrderCreate:
+	.@item = getarg(0);
+	.@qty = getarg(1);
+	.@price = getarg(2);
+	.@acc = getcharid(3);
+	.@n = query_sql("SELECT COUNT(*) FROM `friheim_ah_order` WHERE `account_id`=" + .@acc + " AND `status`='active'", .@cnt);
+	if (.@cnt[0] >= 20) { callsub S_WOrders, "You already have 20 buy orders."; return; }
+	.@type = getiteminfo(.@item, ITEMINFO_TYPE);
+	if (.@item < 1 || getitemname(.@item) == "null" || (.@type != 0 && .@type != 2 && .@type != 3 && .@type != 6 && .@type != 10 && .@type != 11)) {
+		callsub S_WOrders, "That item cannot have a buy order (plain stackable items only).";
+		return;
+	}
+	if (.@qty < 1 || .@qty > 10000 || .@price < 1 || .@price > 100000000 || .@qty > 2000000000 / .@price) {
+		callsub S_WOrders, "Invalid quantity or price.";
+		return;
+	}
+	.@escrow = .@qty * .@price;
+	if (Zeny < .@escrow) { callsub S_WOrders, "Escrow needs " + callfunc("F_InsertComma", .@escrow) + "z."; return; }
+	Zeny -= .@escrow;
+	.@now = gettimetick(2);
+	query_sql "INSERT INTO `friheim_ah_order` (`account_id`,`char_id`,`buyer_name`,`item_id`,`amount`,`price`,`status`,`created_at`,`expires_at`) VALUES (" + .@acc + "," + getcharid(0) + ",'" + escape_sql(strcharinfo(0)) + "'," + .@item + "," + .@qty + "," + .@price + ",'active'," + .@now + "," + (.@now + 604800) + ")";
+	callsub S_WOrders, "Buy order created: " + .@qty + " x " + getitemname(.@item) + " at " + callfunc("F_InsertComma", .@price) + "z.";
+	return;
+
+S_WOrderSell:
+	.@id = getarg(0);
+	.@qty = getarg(1);
+	.@n = query_sql("SELECT `account_id`,`buyer_name`,`item_id`,`amount`,`price` FROM `friheim_ah_order` WHERE `id`=" + .@id + " AND `status`='active'", .@acc, .@buyer$, .@item, .@amt, .@price);
+	if (.@n != 1) { callsub S_WOrders, "That buy order is gone."; return; }
+	if (.@acc[0] == getcharid(3)) { callsub S_WOrders, "That is your own buy order."; return; }
+	if (.@qty < 1 || .@qty > .@amt[0] || countitem(.@item[0]) < .@qty) { callsub S_WOrders, "Invalid quantity."; return; }
+	.@total = .@qty * .@price[0];
+	query_sql "UPDATE `friheim_ah_order` SET `amount`=`amount`-" + .@qty + " WHERE `id`=" + .@id + " AND `status`='active' AND `amount`>=" + .@qty;
+	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
+	if (.@rows[0] != 1 || countitem(.@item[0]) < .@qty) {
+		if (.@rows[0] == 1)
+			query_sql "UPDATE `friheim_ah_order` SET `amount`=`amount`+" + .@qty + " WHERE `id`=" + .@id;
+		callsub S_WOrders, "That buy order just filled.";
+		return;
+	}
+	delitem .@item[0], .@qty;
+	.@proceeds = .@total - (.@total * 5 / 100);
+	Zeny += .@proceeds;
+	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`item_id`,`amount`,`note`,`created_at`) VALUES (" + .@acc[0] + ",'item'," + .@item[0] + "," + .@qty + ",'Buy order filled: " + escape_sql(getitemname(.@item[0])) + "'," + gettimetick(2) + ")";
+	.@n2 = query_sql("SELECT `amount` FROM `friheim_ah_order` WHERE `id`=" + .@id, .@left);
+	if (.@left[0] == 0)
+		query_sql "UPDATE `friheim_ah_order` SET `status`='filled' WHERE `id`=" + .@id;
+	query_sql "INSERT INTO `friheim_ah_history` (`account_id`,`kind`,`item_id`,`amount`,`price`,`counterpart`,`created_at`) VALUES (" + getcharid(3) + ",'sell'," + .@item[0] + "," + .@qty + "," + .@price[0] + ",'" + escape_sql(.@buyer$[0]) + "'," + gettimetick(2) + "),(" + .@acc[0] + ",'buy'," + .@item[0] + "," + .@qty + "," + .@price[0] + ",'" + escape_sql(strcharinfo(0)) + "'," + gettimetick(2) + ")";
+	callsub S_WOrders, "Sold " + .@qty + " x " + getitemname(.@item[0]) + " for " + callfunc("F_InsertComma", .@proceeds) + "z after tax.";
+	return;
+
+S_WOrderCancel:
+	.@id = getarg(0);
+	query_sql "UPDATE `friheim_ah_order` SET `status`='cancelled' WHERE `id`=" + .@id + " AND `account_id`=" + getcharid(3) + " AND `status`='active'";
+	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
+	if (.@rows[0] != 1) { callsub S_WOrders, "That buy order is gone."; return; }
+	// Read amount/price after the transition: the row is frozen now, so a
+	// concurrent fill cannot make the escrow refund overpay.
+	.@n = query_sql("SELECT `amount`,`price` FROM `friheim_ah_order` WHERE `id`=" + .@id, .@amt, .@price);
+	if (.@amt[0] > 0)
+		query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`zeny`,`note`,`created_at`) VALUES (" + getcharid(3) + ",'zeny'," + (.@amt[0] * .@price[0]) + ",'Buy order cancelled'," + gettimetick(2) + ")";
+	query_sql "UPDATE `friheim_ah_order` SET `amount`=0 WHERE `id`=" + .@id;
+	callsub S_WOrders, "Buy order cancelled. Escrow is under Claims.";
+	return;
+
+S_WCancel:
+	.@id = getarg(0);
+	query_sql "UPDATE `friheim_ah_listing` SET `status`='cancelled' WHERE `id`=" + .@id + " AND `account_id`=" + getcharid(3) + " AND `status`='active'";
+	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
+	if (.@rows[0] != 1) { callsub S_WMine, "That listing is gone."; return; }
+	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`item_id`,`amount`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`note`,`created_at`) SELECT `account_id`,'item',`item_id`,`amount`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,'Listing cancelled'," + gettimetick(2) + " FROM `friheim_ah_listing` WHERE `id`=" + .@id + " AND `status`='cancelled' AND `amount`>0";
+	query_sql "UPDATE `friheim_ah_listing` SET `amount`=0 WHERE `id`=" + .@id;
+	callsub S_WMine, "Listing cancelled. Items are under Claims.";
+	return;
+
+// getarg(0): claim id, or 0 for claim-all.
+S_WClaim:
+	.@only = getarg(0);
+	.@acc = getcharid(3);
+	if (.@only > 0)
+		.@n = query_sql("SELECT `id`,`kind`,`zeny`,`item_id`,`amount` FROM `friheim_ah_claim` WHERE `account_id`=" + .@acc + " AND `id`=" + .@only, .@id, .@kind$, .@zeny, .@item, .@amt);
+	else
+		.@n = query_sql("SELECT `id`,`kind`,`zeny`,`item_id`,`amount` FROM `friheim_ah_claim` WHERE `account_id`=" + .@acc + " ORDER BY `id` ASC LIMIT 50", .@id, .@kind$, .@zeny, .@item, .@amt);
+	.@claimed = 0;
+	for (.@i = 0; .@i < .@n; .@i++) {
+		if (.@kind$[.@i] == "zeny") {
+			.@give = .@zeny[.@i];
+			if (Zeny + .@give > 2000000000)
+				.@give = 2000000000 - Zeny;
+			if (.@give <= 0) continue;
+			query_sql "UPDATE `friheim_ah_claim` SET `zeny`=`zeny`-" + .@give + " WHERE `id`=" + .@id[.@i] + " AND `account_id`=" + .@acc + " AND `zeny`>=" + .@give;
+			.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
+			if (.@rows[0] != 1) continue;
+			Zeny += .@give;
+			query_sql "DELETE FROM `friheim_ah_claim` WHERE `id`=" + .@id[.@i] + " AND `zeny`=0";
+			.@claimed++;
+		} else {
+			if (!checkweight(.@item[.@i], .@amt[.@i])) continue;
+			.@n2 = query_sql("SELECT `refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p` FROM `friheim_ah_claim` WHERE `id`=" + .@id[.@i] + " AND `account_id`=" + .@acc, .@ref, .@ident, .@attr, .@c1, .@c2, .@c3, .@c4, .@grade, .@o1, .@o1v, .@o1p, .@o2, .@o2v, .@o2p, .@o3, .@o3v, .@o3p, .@o4, .@o4v, .@o4p, .@o5, .@o5v, .@o5p);
+			if (.@n2 != 1) continue;
+			query_sql "DELETE FROM `friheim_ah_claim` WHERE `id`=" + .@id[.@i] + " AND `account_id`=" + .@acc;
+			.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
+			if (.@rows[0] != 1) continue;
+			setarray .@oid[0], .@o1[0], .@o2[0], .@o3[0], .@o4[0], .@o5[0];
+			setarray .@oval[0], .@o1v[0], .@o2v[0], .@o3v[0], .@o4v[0], .@o5v[0];
+			setarray .@oparam[0], .@o1p[0], .@o2p[0], .@o3p[0], .@o4p[0], .@o5p[0];
+			getitem4 .@item[.@i], .@amt[.@i], .@ident[0], .@ref[0], .@attr[0], .@c1[0], .@c2[0], .@c3[0], .@c4[0], .@grade[0], .@oid, .@oval, .@oparam;
+			.@claimed++;
+		}
+	}
+	if (.@claimed == 0)
+		callsub S_WClaims, "Nothing claimed. Check weight and zeny room.";
+	else
+		callsub S_WClaims, "Claimed " + .@claimed + " entr" + (.@claimed == 1 ? "y." : "ies.");
+	return;
+
 }
 
 // Auction House brokers in the main cities (near Kafra/Warper hubs).
