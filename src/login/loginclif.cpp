@@ -9,6 +9,7 @@
 #include <common/malloc.hpp>
 #include <common/md5calc.hpp>
 #include <common/packets.hpp>
+#include <common/peer_drain.hpp>
 #include <common/random.hpp>
 #include <common/showmsg.hpp> //show notice
 #include <common/socket.hpp> //wfifo session
@@ -51,6 +52,14 @@ static void logclif_auth_ok(struct login_session_data* sd) {
 	uint8 server_num, n;
 	uint32 subnet_char_ip;
 	int32 i;
+
+	if( peer_drain_is_draining() ){
+		// Blue/green draining: existing sessions continue, new logins
+		// belong to the ACTIVE peer generation.
+		ShowStatus("Connection refused: login peer generation %d is draining (account: %s).\n", peer_drain_generation(), sd->userid);
+		logclif_sent_auth_result(fd,1); // server closed
+		return;
+	}
 
 	if( !global_core->is_running() ){
 		// players can only login while running

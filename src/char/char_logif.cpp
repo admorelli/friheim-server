@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 
+#include <common/peer_drain.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp>
 #include <common/sql.hpp>
@@ -353,9 +354,13 @@ int32 chlogif_parse_reqaccdata(int32 fd){
 		sd->chars_vip = RFIFOB(fd,73);
 		sd->chars_billing = RFIFOB(fd,74);
 		// continued from char_auth_ok...
-		if(((charserv_config.max_connect_user == 0 || charserv_config.char_maintenance == 1) ||
+		// Blue/green draining refuses fresh logins from the login-server;
+		// returning sessions (auth_node from the map-server) never reach
+		// this path and continue untouched.
+		if(peer_drain_is_draining() ||
+			(((charserv_config.max_connect_user == 0 || charserv_config.char_maintenance == 1) ||
 			(charserv_config.max_connect_user > 0 && char_count_users() >= charserv_config.max_connect_user)) &&
-			sd->group_id < charserv_config.gm_allow_group) {
+			sd->group_id < charserv_config.gm_allow_group)) {
 			// refuse connection (over populated)
 			chclif_reject(u_fd,0);
 		} else {

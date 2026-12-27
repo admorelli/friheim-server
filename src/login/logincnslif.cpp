@@ -8,6 +8,7 @@
 
 #include <common/cli.hpp>
 #include <common/md5calc.hpp>
+#include <common/peer_drain.hpp>
 #include <common/mmo.hpp> //cbasetype + NAME_LENGTH
 #include <common/showmsg.hpp> //show notice
 #include <common/strlib.hpp>
@@ -64,6 +65,12 @@ int32 cnslif_parse(const char* buf){
 			}
 			else if( strcmpi("alive", command) == 0 || strcmpi("status", command) == 0 )
 				ShowInfo(CL_CYAN "Console: " CL_BOLD "I'm Alive." CL_RESET"\n");
+			else if( strcmpi("drain", command) == 0 )
+				peer_drain_set_draining(true);
+			else if( strcmpi("active", command) == 0 )
+				peer_drain_set_draining(false);
+			else if( strcmpi("peerstatus", command) == 0 )
+				peer_drain_show_status();
 			else if( strcmpi("reloadconf", command) == 0 ) {
 				ShowInfo("Reloading config file \"%s\"\n", LOGIN_CONF_NAME);
 				login_config_read(LOGIN_CONF_NAME, false);
@@ -92,6 +99,9 @@ int32 cnslif_parse(const char* buf){
 		ShowInfo("Available commands:\n");
 		ShowInfo("\t server:shutdown => Stops the server.\n");
 		ShowInfo("\t server:alive => Checks if the server is running.\n");
+		ShowInfo("\t server:drain => Refuse new logins (blue/green draining).\n");
+		ShowInfo("\t server:active => Accept new logins again.\n");
+		ShowInfo("\t server:peerstatus => Show peer generation/state/sessions.\n");
 		ShowInfo("\t server:reloadconf => Reload config file: \"%s\"\n", LOGIN_CONF_NAME);
 		ShowInfo("\t create:<username> <password> <sex:M|F> => Creates a new account.\n");
 	}

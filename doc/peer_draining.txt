@@ -1,0 +1,35 @@
+Peer draining (blue/green) - optional, disabled by default
+============================================================
+
+Slice 1 of peer handoff: every login/char/map process can report its
+generation, its state and its session count, and a draining process
+refuses new player sessions while existing sessions continue
+untouched. Live sessions are not moved between peers yet.
+
+Configuration (same keys in conf/login_athena.conf,
+conf/char_athena.conf and conf/map_athena.conf, usually set through
+conf/import/):
+
+  peer_handoff_enabled: no    (default; yes enables the feature)
+  peer_generation: 1          (generation id of this process)
+  peer_state_file: <path>     (optional; polled once per second for
+                               the word "active" or "draining")
+  peer_status_file: <path>    (optional; rewritten atomically once
+                               per second with role, generation,
+                               state and session count)
+
+States: active (accepting new player sessions), draining (refusing
+new player sessions at the login/char boundary; returning sessions,
+for example back to character select, continue), empty (draining
+with zero sessions; safe to stop).
+
+Runtime control: console commands server:drain, server:active and
+server:peerstatus on all three servers, or write "active"/"draining"
+to peer_state_file from an orchestrator.
+
+Typical blue/green deploy: start the new generation beside the old
+one, point new logins at it (gateway, load balancer or server list),
+mark the old generation draining, wait until its status files report
+empty, then stop it. A gateway in front remains responsible for TLS,
+account tickets and routing; peer draining only makes each process
+honest about its own state and session count.

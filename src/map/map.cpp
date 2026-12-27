@@ -15,6 +15,7 @@
 #include <common/grfio.hpp>
 #include <common/malloc.hpp>
 #include <common/nullpo.hpp>
+#include <common/peer_drain.hpp>
 #include <common/random.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp> // WFIFO*()
@@ -4093,6 +4094,12 @@ int32 parse_console(const char* buf){
 		if( strcmpi("shutdown", command) == 0 || strcmpi("exit", command) == 0 || strcmpi("quit", command) == 0 ){
 			global_core->signal_shutdown();
 		}
+		else if( strcmpi("drain", command) == 0 )
+			peer_drain_set_draining(true);
+		else if( strcmpi("active", command) == 0 )
+			peer_drain_set_draining(false);
+		else if( strcmpi("peerstatus", command) == 0 )
+			peer_drain_show_status();
 	}
 	else if( strcmpi("ers_report", type) == 0 ){
 		ers_report();
@@ -4101,6 +4108,9 @@ int32 parse_console(const char* buf){
 		ShowInfo("Available commands:\n");
 		ShowInfo("\t admin:@<atcommand> => Uses an atcommand. Do NOT use commands requiring an attached player.\n");
 		ShowInfo("\t admin:map:<map> <x> <y> => Changes the map from which console commands are executed.\n");
+		ShowInfo("\t server:drain => Mark map peer draining (existing sessions continue).\n");
+		ShowInfo("\t server:active => Mark map peer active again.\n");
+		ShowInfo("\t server:peerstatus => Show peer generation/state/sessions.\n");
 		ShowInfo("\t server:shutdown => Stops the server.\n");
 		ShowInfo("\t ers_report => Displays database usage.\n");
 	}
@@ -4203,6 +4213,8 @@ int32 map_config_read(const char *cfgName)
 			console_msg_log = atoi(w2);//[Ind]
 		else if (strcmpi(w1, "console_log_filepath") == 0)
 			safestrncpy(console_log_filepath, w2, sizeof(console_log_filepath));
+		else if (peer_drain_config_read(w1, w2))
+			continue;
 		else if (strcmpi(w1, "import") == 0)
 			map_config_read(w2);
 		else
@@ -5451,6 +5463,8 @@ bool MapServer::initialize( int32 argc, char *argv[] ){
 
 	if (battle_config.pk_mode)
 		ShowNotice("Server is running on '" CL_WHITE "PK Mode" CL_RESET "'.\n");
+
+peer_drain_init("map", map_usercount);
 
 #ifndef MAP_GENERATOR
 	ShowStatus("Server is '" CL_GREEN "ready" CL_RESET "' and listening on port '" CL_WHITE "%d" CL_RESET "'.\n\n", map_port);

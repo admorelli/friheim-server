@@ -19,6 +19,7 @@
 #include <common/malloc.hpp>
 #include <common/mapindex.hpp>
 #include <common/mmo.hpp>
+#include <common/peer_drain.hpp>
 #include <common/packets.hpp>
 #include <common/random.hpp>
 #include <common/showmsg.hpp>
@@ -3113,6 +3114,8 @@ bool char_config_read(const char* cfgName, bool normal){
 			charserv_config.allowed_job_flag = atoi(w2);
 		} else if (strcmpi(w1, "clear_parties") == 0) {
 			charserv_config.clear_parties = config_switch(w2);
+		} else if (peer_drain_config_read(w1, w2)) {
+			continue;
 		} else if (strcmpi(w1, "import") == 0) {
 			char_config_read(w2, normal);
 		}
@@ -3184,6 +3187,10 @@ void CharacterServer::handle_shutdown(){
 	for( int32 id = 0; id < ARRAYLENGTH(map_server); ++id )
 		chmapif_server_reset(id);
 	flush_fifos();
+}
+
+static int32 char_peer_session_count(void) {
+	return static_cast<int32>(char_get_onlinedb().size());
 }
 
 bool CharacterServer::initialize( int32 argc, char *argv[] ){
@@ -3283,6 +3290,7 @@ bool CharacterServer::initialize( int32 argc, char *argv[] ){
 		return false;
 	}
 
+	peer_drain_init("char", char_peer_session_count);
 	do_init_chcnslif();
 
 	ShowStatus("The char-server is " CL_GREEN "ready" CL_RESET " (Server is listening on the port %d).\n\n", charserv_config.char_port);

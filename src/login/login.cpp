@@ -15,6 +15,7 @@
 #include <common/md5calc.hpp>
 #include <common/mmo.hpp>
 #include <common/msg_conf.hpp>
+#include <common/peer_drain.hpp>
 #include <common/random.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp> //ip2str
@@ -754,6 +755,8 @@ bool login_config_read(const char* cfgName, bool normal) {
 			}
 		}
 #endif
+		else if(peer_drain_config_read(w1, w2))
+			continue;
 		else if(!strcmpi(w1, "import"))
 			login_config_read(w2, normal);
 		else {// try the account engines
@@ -878,6 +881,10 @@ void LoginServer::handle_shutdown(){
 	flush_fifos();
 }
 
+static int32 login_peer_session_count(void) {
+	return static_cast<int32>(online_db.size());
+}
+
 bool LoginServer::initialize( int32 argc, char* argv[] ){
 	// Init default value
 	safestrncpy(console_log_filepath, "./log/login-msg_log.log", sizeof(console_log_filepath));
@@ -930,6 +937,7 @@ bool LoginServer::initialize( int32 argc, char* argv[] ){
 		return false;
 	}
 
+	peer_drain_init("login", login_peer_session_count);
 	do_init_logincnslif();
 
 	ShowStatus("The login-server is " CL_GREEN "ready" CL_RESET " (Server is listening on the port %u).\n\n", login_config.login_port);
