@@ -58,6 +58,23 @@ Body:
       commands: true
       help: true
       go: true
+      # Friheim: informative player commands (Allan, 2026-12-27).
+      # Read-only information and personal toggles only; anything that
+      # moves, spawns or changes state stays with higher groups.
+      rates: true
+      exp: true
+      mobinfo: true
+      iteminfo: true
+      whodrops: true
+      whereis: true
+      showexp: true
+      showzeny: true
+      servertime: true
+      uptime: true
+      noask: true
+      noks: true
+      channel: true
+      langtype: true
     Permissions:
       # without this basic permissions regular players could not trade or party
       can_trade: true

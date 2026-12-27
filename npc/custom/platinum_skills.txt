@@ -18,8 +18,12 @@
 //============================================================
 
 prontera,128,200,6	script	Platinum Skill NPC	94,{
+	// Friheim: quest skills for zeny, price scaled per realm profile.
+	.@Price = getbattleflag("friheim_platinum_price");
 	mes "[Platinum Skill NPC]";
 	mes "I can give you the special skills available to your job.";
+	if (.@Price)
+		mes "It costs " + callfunc("F_InsertComma",.@Price) + " Zeny.";
 	mes "Would you like these skills now?";
 	next;
 	if (select("Yes Please:No") == 2) {
@@ -27,6 +31,12 @@ prontera,128,200,6	script	Platinum Skill NPC	94,{
 		mes "Have a nice day... >.>";
 		close;
 	}
+	if (Zeny < .@Price) {
+		mes "[Platinum Skill NPC]";
+		mes "Sorry, you don't have enough Zeny.";
+		close;
+	}
+	Zeny -= .@Price;
 	callfunc "F_GetPlatinumSkills";
 	mes "[Platinum Skill NPC]";
 	mes "There you go!";

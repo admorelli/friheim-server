@@ -44,3 +44,13 @@ friheim_eden_kill_denominator: 2
 // so Castle/Chivalry/Churchyard/Culvert/Abbey/Prison/etc. are direct
 // warps here. Pure/Swift keep first-map-only.
 friheim_warper_deep_dungeons: 1
+
+// Stock NPC prices scaled to this realm's drop rate (Allan, 2026-12-27):
+// platinum skills, skill/stat reset (both = 9/5), card removal base
+// (per card = 1/8). Hunting missions are on here (not on Pure), with a
+// calibrated zeny reward modifier instead of the stock 60.
+friheim_platinum_price: 25000
+friheim_reset_price: 25000
+friheim_card_remover_price: 1000000
+friheim_hunting_missions: 1
+friheim_hunting_zeny_modifier: 10

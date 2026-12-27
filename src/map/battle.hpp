@@ -383,6 +383,11 @@ struct Battle_Config
 	int32 friheim_eden_kill_numerator; // Friheim: Eden gear quest kill fraction numerator (Pure 1, Swift 2, Storm 1)
 	int32 friheim_eden_kill_denominator; // Friheim: Eden gear quest kill fraction denominator (Pure 1, Swift 3, Storm 2)
 	int32 friheim_warper_deep_dungeons; // Friheim: warper offers deeper dungeon floors (Storm only)
+	int32 friheim_platinum_price; // Friheim: zeny price of platinum (quest) skills, scaled per realm
+	int32 friheim_reset_price; // Friheim: zeny price of a skill or stat reset (both = 9/5), scaled per realm
+	int32 friheim_card_remover_price; // Friheim: zeny base price of card removal (per card = 1/8), scaled per realm
+	int32 friheim_hunting_missions; // Friheim: stock hunting missions enabled (Swift/Storm only)
+	int32 friheim_hunting_zeny_modifier; // Friheim: hunting mission zeny reward modifier, calibrated per realm
 	int32 multi_level_up_base;
 	int32 multi_level_up_job;
 	int32 max_exp_gain_rate; //Max amount of exp bar % you can get in one go.
