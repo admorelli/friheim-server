@@ -1293,6 +1293,9 @@ void clif_parse_BankDeposit (int32 fd, map_session_data *sd);
 void clif_parse_BankWithdraw (int32 fd, map_session_data *sd);
 void clif_parse_BankCheck (int32 fd, map_session_data *sd);
 void clif_parse_BankOpen (int32 fd, map_session_data *sd);
+// Friheim Auction House window protocol (private packet range, see npc/custom/friheim/auction_house.txt).
+void clif_parse_friheim_ah(int32 fd, map_session_data* sd);
+void clif_friheim_ah_send(map_session_data& sd, const char* payload);
 void clif_parse_BankClose (int32 fd, map_session_data *sd);
 
 void clif_showdigit( const map_session_data* sd, unsigned char type, int32 value );

@@ -2047,3 +2047,7 @@
 #endif
 
 #endif /* CLIF_PACKETDB_HPP */
+
+// Friheim private packets: Auction House window intent (CZ) / data (ZC).
+parseable_packet(0x0F01, -1, clif_parse_friheim_ah, 2);
+packet(0x0F02, -1);

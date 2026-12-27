@@ -7390,6 +7390,51 @@ void clif_bank_open( map_session_data& sd ){
  * Request to Open the banking system
  * 09B6 <aid>L (CZ_REQ_OPEN_BANKING)
  */
+
+// Friheim Auction House window protocol v1 (private packets 0x0F01/0x0F02).
+// CZ 0x0F01: <packetType>.W <packetLength>.W <intent>.S -- a tab-separated
+// UTF-8 intent line ("buy\t<listing_id>\t<qty>"). The client only sends
+// intent; the Auction House script re-validates items, zeny, escrow and
+// limits and answers with ZC 0x0F02 tab-separated data lines, so nothing
+// reaches the chat window. Payloads are size-capped and control-free.
+void clif_parse_friheim_ah(int32 fd, map_session_data* sd) {
+	nullpo_retv(sd);
+	const int32 packet_len = RFIFOW(fd, 2);
+	if (packet_len < 5 || packet_len > 512)
+		return;
+	// One intent per 250 ms per character: window clicks are human-paced,
+	// and every intent can run SQL in the script.
+	const t_tick tick = gettick();
+	if (DIFF_TICK(tick, sd->friheim_ah_tick) < 250)
+		return;
+	sd->friheim_ah_tick = tick;
+	std::string payload(RFIFOCP(fd, 4), static_cast<size_t>(packet_len - 4));
+	if (!payload.empty() && payload.back() == '\0')
+		payload.pop_back();
+	for (const unsigned char c : payload) {
+		if ((c < 0x20 && c != '\t') || c == 0x7F)
+			return;
+	}
+	if (payload.empty())
+		return;
+	set_var_str(sd, "@ahw_payload$", payload.c_str());
+	npc_event(sd, "Friheim Auction House#ah::OnAhWindow", 0);
+}
+
+/// ZC 0x0F02: <packetType>.W <packetLength>.W <line>.S -- one tab-separated
+/// data line for the Auction House window (BEGIN/ROW/END), never chat.
+void clif_friheim_ah_send(map_session_data& sd, const char* payload) {
+	nullpo_retv(payload);
+	const size_t payload_len = strlen(payload);
+	if (payload_len == 0 || payload_len > 1000)
+		return;
+	uint8 buf[1004];
+	WBUFW(buf, 0) = 0x0F02;
+	WBUFW(buf, 2) = static_cast<uint16>(payload_len + 4);
+	memcpy(WBUFCP(buf, 4), payload, payload_len);
+	clif_send(buf, WBUFW(buf, 2), &sd, SELF);
+}
+
 void clif_parse_BankOpen(int32 fd, map_session_data* sd) {
 #if PACKETVER >= 20130717
 	const PACKET_CZ_REQ_OPEN_BANKING* p = reinterpret_cast<PACKET_CZ_REQ_OPEN_BANKING*>( RFIFOP( fd, 0 ) );

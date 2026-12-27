@@ -15816,6 +15816,21 @@ BUILDIN_FUNC(dispbottom)
 	return SCRIPT_CMD_SUCCESS;
 }
 
+
+/*===================================
+ * Friheim Auction House window data line (ZC 0x0F02, never chat)
+ * friheim_ah_send "<tab-separated line>";
+ *-----------------------------------*/
+BUILDIN_FUNC(friheim_ah_send)
+{
+	TBL_PC *sd;
+	if (!script_charid2sd(3,sd))
+		return SCRIPT_CMD_FAILURE;
+	if (sd)
+		clif_friheim_ah_send(*sd, script_getstr(st,2));
+	return SCRIPT_CMD_SUCCESS;
+}
+
 /*===================================
  * Heal portion of recovery command
  *-----------------------------------*/
@@ -28248,6 +28263,7 @@ struct script_function buildin_func[] = {
 #endif
 	BUILDIN_DEF(preg_match,"ss?"),
 	BUILDIN_DEF(dispbottom,"s??"), //added from jA [Lupus]
+	BUILDIN_DEF(friheim_ah_send,"s?"), // Friheim Auction House window
 	BUILDIN_DEF(recovery,"i???"),
 	BUILDIN_DEF(getpetinfo,"i?"),
 	BUILDIN_DEF(gethominfo,"i?"),

@@ -530,6 +530,7 @@ public:
 	int32 followtarget;
 
 	time_t emotionlasttime; // to limit flood with emotion packets
+	t_tick friheim_ah_tick; // Friheim: last Auction House window intent (flood limit)
 
 	int16 skillitem,skillitemlv;
 	bool skillitem_keep_requirement;
