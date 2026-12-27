@@ -51,7 +51,13 @@
 	close;
 
 OnInit:
-	bindatcmd "ah", strnpcinfo(3) + "::OnAhCmd";
+	// Bind @ah only to this hidden, class-less script NPC. OnInit also
+	// runs for every visible broker duplicate; binding from a duplicate
+	// makes npc_scriptcont reject Next/Menu/Input away from that broker
+	// (failed npc_checknear), leaving @ah help stuck open. The hidden
+	// NPC is class -1, so its dialogue can continue from anywhere.
+	if (strnpcinfo(3) == "Friheim Auction House#ah")
+		bindatcmd "ah", "Friheim Auction House#ah::OnAhCmd";
 	query_sql "CREATE TABLE IF NOT EXISTS `friheim_ah_listing` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `account_id` INT UNSIGNED NOT NULL, `char_id` INT UNSIGNED NOT NULL, `seller_name` VARCHAR(24) NOT NULL DEFAULT '', `item_id` INT UNSIGNED NOT NULL, `amount` INT UNSIGNED NOT NULL, `price` BIGINT UNSIGNED NOT NULL, `refine` TINYINT UNSIGNED NOT NULL DEFAULT 0, `identify` TINYINT UNSIGNED NOT NULL DEFAULT 1, `attribute` TINYINT UNSIGNED NOT NULL DEFAULT 0, `card1` INT NOT NULL DEFAULT 0, `card2` INT NOT NULL DEFAULT 0, `card3` INT NOT NULL DEFAULT 0, `card4` INT NOT NULL DEFAULT 0, `grade` TINYINT UNSIGNED NOT NULL DEFAULT 0, `opt1` INT NOT NULL DEFAULT 0, `opt1v` INT NOT NULL DEFAULT 0, `opt1p` INT NOT NULL DEFAULT 0, `opt2` INT NOT NULL DEFAULT 0, `opt2v` INT NOT NULL DEFAULT 0, `opt2p` INT NOT NULL DEFAULT 0, `opt3` INT NOT NULL DEFAULT 0, `opt3v` INT NOT NULL DEFAULT 0, `opt3p` INT NOT NULL DEFAULT 0, `opt4` INT NOT NULL DEFAULT 0, `opt4v` INT NOT NULL DEFAULT 0, `opt4p` INT NOT NULL DEFAULT 0, `opt5` INT NOT NULL DEFAULT 0, `opt5v` INT NOT NULL DEFAULT 0, `opt5p` INT NOT NULL DEFAULT 0, `status` VARCHAR(10) NOT NULL DEFAULT 'active', `sweep` INT UNSIGNED NOT NULL DEFAULT 0, `created_at` INT UNSIGNED NOT NULL, `expires_at` INT UNSIGNED NOT NULL, PRIMARY KEY (`id`), KEY `idx_ah_listing_status` (`status`,`item_id`), KEY `idx_ah_listing_account` (`account_id`,`status`)) ENGINE=InnoDB";
 	query_sql "CREATE TABLE IF NOT EXISTS `friheim_ah_order` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `account_id` INT UNSIGNED NOT NULL, `char_id` INT UNSIGNED NOT NULL, `buyer_name` VARCHAR(24) NOT NULL DEFAULT '', `item_id` INT UNSIGNED NOT NULL, `amount` INT UNSIGNED NOT NULL, `price` BIGINT UNSIGNED NOT NULL, `status` VARCHAR(10) NOT NULL DEFAULT 'active', `sweep` INT UNSIGNED NOT NULL DEFAULT 0, `created_at` INT UNSIGNED NOT NULL, `expires_at` INT UNSIGNED NOT NULL, PRIMARY KEY (`id`), KEY `idx_ah_order_status` (`status`,`item_id`), KEY `idx_ah_order_account` (`account_id`,`status`)) ENGINE=InnoDB";
 	query_sql "CREATE TABLE IF NOT EXISTS `friheim_ah_claim` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `account_id` INT UNSIGNED NOT NULL, `kind` VARCHAR(10) NOT NULL, `zeny` BIGINT UNSIGNED NOT NULL DEFAULT 0, `item_id` INT UNSIGNED NOT NULL DEFAULT 0, `amount` INT UNSIGNED NOT NULL DEFAULT 0, `refine` TINYINT UNSIGNED NOT NULL DEFAULT 0, `identify` TINYINT UNSIGNED NOT NULL DEFAULT 1, `attribute` TINYINT UNSIGNED NOT NULL DEFAULT 0, `card1` INT NOT NULL DEFAULT 0, `card2` INT NOT NULL DEFAULT 0, `card3` INT NOT NULL DEFAULT 0, `card4` INT NOT NULL DEFAULT 0, `grade` TINYINT UNSIGNED NOT NULL DEFAULT 0, `opt1` INT NOT NULL DEFAULT 0, `opt1v` INT NOT NULL DEFAULT 0, `opt1p` INT NOT NULL DEFAULT 0, `opt2` INT NOT NULL DEFAULT 0, `opt2v` INT NOT NULL DEFAULT 0, `opt2p` INT NOT NULL DEFAULT 0, `opt3` INT NOT NULL DEFAULT 0, `opt3v` INT NOT NULL DEFAULT 0, `opt3p` INT NOT NULL DEFAULT 0, `opt4` INT NOT NULL DEFAULT 0, `opt4v` INT NOT NULL DEFAULT 0, `opt4p` INT NOT NULL DEFAULT 0, `opt5` INT NOT NULL DEFAULT 0, `opt5v` INT NOT NULL DEFAULT 0, `opt5p` INT NOT NULL DEFAULT 0, `note` VARCHAR(80) NOT NULL DEFAULT '', `created_at` INT UNSIGNED NOT NULL, PRIMARY KEY (`id`), KEY `idx_ah_claim_account` (`account_id`)) ENGINE=InnoDB";
@@ -95,6 +101,13 @@ OnAhCmd:
 		callsub S_Claims;
 	} else if (.@sub$ == "history") {
 		callsub S_History;
+	} else if (.@sub$ != "") {
+		// @ah help (and any unknown subcommand) is help only: show the
+		// usage and fall through to close, with no Next/menu to trap
+		// the player in a dialogue that cannot continue.
+		mes "[Auction House]";
+		mes "Usage: @ah [search <name>|list|orders|mine|claims|history]";
+		mes "Use /ah for the graphical Auction House window.";
 	} else {
 		mes "[Auction House]";
 		mes "Usage: @ah [search <name>|list|orders|mine|claims|history]";

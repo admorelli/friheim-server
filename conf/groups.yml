@@ -58,6 +58,8 @@ Body:
       commands: true
       help: true
       go: true
+      # Friheim: Auction House dialogue; also lets @help ah resolve.
+      ah: true
       # Friheim: informative player commands (Allan, 2026-12-27).
       # Read-only information and personal toggles only; anything that
       # moves, spawns or changes state stays with higher groups.

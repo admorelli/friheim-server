@@ -87,6 +87,10 @@ Body:
   - Command: agitstart3
     Help: |
       Starts War of Emperium TE
+  - Command: ah
+    Help: |
+      Opens the Auction House dialogue. Params: [search <name>|list|orders|mine|claims|history]
+      Use /ah for the graphical Auction House window.
   - Command: alive
     Help: |
       Revives yourself from death.
