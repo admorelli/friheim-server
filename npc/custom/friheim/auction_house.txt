@@ -23,6 +23,14 @@
 //= cosmetic credits (real money buys cosmetics only: they may
 //= price costume-location items only, enforced below, and the
 //= two credit balances are separate rows that never mix).
+//= Full-screen search (2026-12-27): item metadata (type,
+//= subtype, locations, slots, equip level) is denormalised
+//= onto listing/order rows at creation from the item db, so
+//= category/filter/sort/pagination work server-side here and
+//= in the panel API without either shipping item-name data.
+//= Class/job restrictions are not exposed by getiteminfo, so
+//= there is deliberately no class filter yet. Price filters
+//= and price sorts only ever compare inside one currency.
 //= Catalogue item currencies move through AH escrow even when
 //= the item itself is bound/NoTrade in normal play: that is
 //= the deliberate Friheim choice that makes episode tokens
@@ -74,6 +82,24 @@ OnInit:
 	// Seed catalogue; INSERT IGNORE so operator edits (disable a
 	// currency, change tax/caps) survive restarts and deploys.
 	query_sql "INSERT IGNORE INTO `friheim_ah_currency` (`code`,`kind`,`item_id`,`label`,`enabled`,`tax_percent`,`max_price`,`max_total`,`sort_order`) VALUES ('zeny','zeny',0,'Zeny',1,5,500000000,2000000000,10),('blacksmith_blessing','item',6635,'',1,5,10000,30000,20),('mora_coin','item',6380,'',1,5,100000,30000,30),('manuk_coin','item',6080,'',1,5,100000,30000,31),('splendide_coin','item',6081,'',1,5,100000,30000,32),('eden_merit_badge','item',6495,'',1,5,100000,30000,33),('kvm_badge','item',6376,'',1,5,100000,30000,34),('war_badge','item',7773,'',1,5,100000,30000,35),('geffen_magic_coin','item',6671,'',1,5,100000,30000,36),('gray_shard','item',6672,'',1,5,100000,30000,37),('temporal_crystal','item',6607,'',1,5,100000,30000,38),('bloody_coin','item',7642,'',1,5,100000,30000,39),('earned_credit','earned_credit',0,'Earned Credits',1,5,1000000,1000000,90),('cosmetic_credit','cosmetic_credit',0,'Cosmetic Credits',1,0,1000000,1000000,95)";
+	// Full-screen search metadata (additive, blue/green safe:
+	// the old generation selects explicit columns and ignores
+	// these; -1 type means "not backfilled yet").
+	query_sql "ALTER TABLE `friheim_ah_listing` ADD COLUMN IF NOT EXISTS `item_type` SMALLINT NOT NULL DEFAULT -1, ADD COLUMN IF NOT EXISTS `item_subtype` SMALLINT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `locations` INT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `slots` TINYINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `equip_level_min` SMALLINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `equip_level_max` SMALLINT UNSIGNED NOT NULL DEFAULT 0";
+	query_sql "ALTER TABLE `friheim_ah_order` ADD COLUMN IF NOT EXISTS `item_type` SMALLINT NOT NULL DEFAULT -1, ADD COLUMN IF NOT EXISTS `item_subtype` SMALLINT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `locations` INT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `slots` TINYINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `equip_level_min` SMALLINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `equip_level_max` SMALLINT UNSIGNED NOT NULL DEFAULT 0";
+	query_sql "ALTER TABLE `friheim_ah_listing` ADD INDEX IF NOT EXISTS `idx_ah_listing_search` (`status`,`currency_code`,`price`,`id`), ADD INDEX IF NOT EXISTS `idx_ah_listing_category` (`status`,`item_type`,`price`,`id`)";
+	query_sql "ALTER TABLE `friheim_ah_order` ADD INDEX IF NOT EXISTS `idx_ah_order_search` (`status`,`currency_code`,`price`,`id`), ADD INDEX IF NOT EXISTS `idx_ah_order_category` (`status`,`item_type`,`price`,`id`)";
+	// Backfill rows created before metadata existed (bounded;
+	// the rest backfills on the next restart/init).
+	.@bn = query_sql("SELECT DISTINCT `item_id` FROM `friheim_ah_listing` WHERE `item_type`<0 UNION SELECT DISTINCT `item_id` FROM `friheim_ah_order` WHERE `item_type`<0 LIMIT 200", .@bitem);
+	for (.@bi = 0; .@bi < .@bn; .@bi++) {
+		@ah_meta_item = .@bitem[.@bi];
+		callsub S_MetaSet;
+		if (@ah_meta_type >= 0) {
+			query_sql "UPDATE `friheim_ah_listing` SET `item_type`=" + @ah_meta_type + ",`item_subtype`=" + @ah_meta_subtype + ",`locations`=" + @ah_meta_loc + ",`slots`=" + @ah_meta_slots + ",`equip_level_min`=" + @ah_meta_lvmin + ",`equip_level_max`=" + @ah_meta_lvmax + " WHERE `item_id`=" + .@bitem[.@bi] + " AND `item_type`<0";
+			query_sql "UPDATE `friheim_ah_order` SET `item_type`=" + @ah_meta_type + ",`item_subtype`=" + @ah_meta_subtype + ",`locations`=" + @ah_meta_loc + ",`slots`=" + @ah_meta_slots + ",`equip_level_min`=" + @ah_meta_lvmin + ",`equip_level_max`=" + @ah_meta_lvmax + " WHERE `item_id`=" + .@bitem[.@bi] + " AND `item_type`<0";
+		}
+	}
 	callsub S_Expire;
 	initnpctimer;
 	end;
@@ -251,6 +277,76 @@ S_CurCosmeticCheck:
 		@ah_cur_ok = 0;
 	return;
 
+// Item metadata for the denormalised search columns.
+// @ah_meta_item in; @ah_meta_type/subtype/loc/slots/lvmin/lvmax
+// out (type -1 = unknown item, category "other").
+S_MetaSet:
+	@ah_meta_type = getiteminfo(@ah_meta_item, ITEMINFO_TYPE);
+	@ah_meta_subtype = getiteminfo(@ah_meta_item, ITEMINFO_SUBTYPE);
+	@ah_meta_loc = getiteminfo(@ah_meta_item, ITEMINFO_LOCATIONS);
+	@ah_meta_slots = getiteminfo(@ah_meta_item, ITEMINFO_SLOT);
+	@ah_meta_lvmin = getiteminfo(@ah_meta_item, ITEMINFO_EQUIPLEVELMIN);
+	@ah_meta_lvmax = getiteminfo(@ah_meta_item, ITEMINFO_EQUIPLEVELMAX);
+	if (@ah_meta_subtype < 0) @ah_meta_subtype = 0;
+	if (@ah_meta_loc < 0) @ah_meta_loc = 0;
+	if (@ah_meta_slots < 0) @ah_meta_slots = 0;
+	if (@ah_meta_lvmin < 0) @ah_meta_lvmin = 0;
+	if (@ah_meta_lvmax < 0) @ah_meta_lvmax = 0;
+	return;
+
+// Category id for a type/locations pair (@ah_cat_type/loc in,
+// @ah_cat$ out). Same mapping as the panel API.
+S_CategoryOf:
+	if ((@ah_cat_loc & 15360) != 0 && (@ah_cat_loc & ~15360) == 0) {
+		@ah_cat$ = "costume";
+	} else if (@ah_cat_type == 5) {
+		@ah_cat$ = "weapon";
+	} else if (@ah_cat_type == 4) {
+		@ah_cat$ = "armor";
+	} else if (@ah_cat_type == 12) {
+		@ah_cat$ = "shadow";
+	} else if (@ah_cat_type == 6) {
+		@ah_cat$ = "card";
+	} else if (@ah_cat_type == 0 || @ah_cat_type == 2 || @ah_cat_type == 11) {
+		@ah_cat$ = "consumable";
+	} else if (@ah_cat_type == 10) {
+		@ah_cat$ = "ammo";
+	} else if (@ah_cat_type == 7 || @ah_cat_type == 8) {
+		@ah_cat$ = "pet";
+	} else if (@ah_cat_type == 3) {
+		@ah_cat$ = "etc";
+	} else {
+		@ah_cat$ = "other";
+	}
+	return;
+
+// Fixed SQL fragment for a category filter (@ah_cat$ in,
+// @ah_cat_sql$ out, "" = all/unknown). Never client text.
+S_CategorySql:
+	if (@ah_cat$ == "weapon")
+		@ah_cat_sql$ = " AND `item_type`=5 AND NOT (`locations` & 15360 AND NOT (`locations` & ~15360))";
+	else if (@ah_cat$ == "armor")
+		@ah_cat_sql$ = " AND `item_type`=4 AND NOT (`locations` & 15360 AND NOT (`locations` & ~15360))";
+	else if (@ah_cat$ == "costume")
+		@ah_cat_sql$ = " AND (`locations` & 15360)!=0 AND (`locations` & ~15360)=0";
+	else if (@ah_cat$ == "shadow")
+		@ah_cat_sql$ = " AND `item_type`=12";
+	else if (@ah_cat$ == "card")
+		@ah_cat_sql$ = " AND `item_type`=6";
+	else if (@ah_cat$ == "consumable")
+		@ah_cat_sql$ = " AND `item_type` IN (0,2,11)";
+	else if (@ah_cat$ == "ammo")
+		@ah_cat_sql$ = " AND `item_type`=10";
+	else if (@ah_cat$ == "pet")
+		@ah_cat_sql$ = " AND `item_type` IN (7,8)";
+	else if (@ah_cat$ == "etc")
+		@ah_cat_sql$ = " AND `item_type`=3";
+	else if (@ah_cat$ == "other")
+		@ah_cat_sql$ = " AND `item_type` NOT IN (0,2,3,4,5,6,7,8,10,11,12)";
+	else
+		@ah_cat_sql$ = "";
+	return;
+
 // Dialogue currency picker: enabled catalogue + barter by item
 // ID. Sets @ah_cur_code$ ("" = cancelled) and resolves it.
 S_CurPick:
@@ -371,7 +467,7 @@ S_Browse:
 		next;
 		input .@term$;
 	}
-	.@n = query_sql("SELECT `id`,`account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`card1`,`card2`,`card3`,`card4`,`currency_code` FROM `friheim_ah_listing` WHERE `status`='active' AND `amount`>0 ORDER BY `currency_code` ASC, `price` ASC LIMIT 200", .@id, .@acc, .@seller$, .@item, .@amt, .@price, .@ref, .@c1, .@c2, .@c3, .@c4, .@cur$);
+	.@n = query_sql("SELECT `id`,`account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`card1`,`card2`,`card3`,`card4`,`currency_code` FROM `friheim_ah_listing` WHERE `status`='active' AND `amount`>0 ORDER BY `currency_code` ASC, `price` ASC, `id` ASC LIMIT 200", .@id, .@acc, .@seller$, .@item, .@amt, .@price, .@ref, .@c1, .@c2, .@c3, .@c4, .@cur$);
 	.@menu$ = "";
 	.@shown = 0;
 	for (.@i = 0; .@i < .@n && .@shown < 20; .@i++) {
@@ -569,8 +665,10 @@ S_List:
 		return;
 	}
 	.@j = .@found;
+	@ah_meta_item = .@item;
+	callsub S_MetaSet;
 	.@now = gettimetick(2);
-	query_sql "INSERT INTO `friheim_ah_listing` (`account_id`,`char_id`,`seller_name`,`item_id`,`amount`,`price`,`currency_code`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`status`,`created_at`,`expires_at`) VALUES ("+.@acc+","+getcharid(0)+",'"+escape_sql(strcharinfo(0))+"',"+.@item+","+.@qty+","+.@price+",'"+escape_sql(@ah_cur_code$)+"',"+@inventorylist_refine[.@j]+","+@inventorylist_identify[.@j]+","+@inventorylist_attribute[.@j]+","+@inventorylist_card1[.@j]+","+@inventorylist_card2[.@j]+","+@inventorylist_card3[.@j]+","+@inventorylist_card4[.@j]+","+@inventorylist_enchantgrade[.@j]+","+@inventorylist_option_id1[.@j]+","+@inventorylist_option_value1[.@j]+","+@inventorylist_option_parameter1[.@j]+","+@inventorylist_option_id2[.@j]+","+@inventorylist_option_value2[.@j]+","+@inventorylist_option_parameter2[.@j]+","+@inventorylist_option_id3[.@j]+","+@inventorylist_option_value3[.@j]+","+@inventorylist_option_parameter3[.@j]+","+@inventorylist_option_id4[.@j]+","+@inventorylist_option_value4[.@j]+","+@inventorylist_option_parameter4[.@j]+","+@inventorylist_option_id5[.@j]+","+@inventorylist_option_value5[.@j]+","+@inventorylist_option_parameter5[.@j]+",'pending',"+.@now+","+(.@now + 604800)+")";
+	query_sql "INSERT INTO `friheim_ah_listing` (`account_id`,`char_id`,`seller_name`,`item_id`,`amount`,`price`,`currency_code`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`status`,`created_at`,`expires_at`) VALUES ("+.@acc+","+getcharid(0)+",'"+escape_sql(strcharinfo(0))+"',"+.@item+","+.@qty+","+.@price+",'"+escape_sql(@ah_cur_code$)+"',"+@inventorylist_refine[.@j]+","+@inventorylist_identify[.@j]+","+@inventorylist_attribute[.@j]+","+@inventorylist_card1[.@j]+","+@inventorylist_card2[.@j]+","+@inventorylist_card3[.@j]+","+@inventorylist_card4[.@j]+","+@inventorylist_enchantgrade[.@j]+","+@inventorylist_option_id1[.@j]+","+@inventorylist_option_value1[.@j]+","+@inventorylist_option_parameter1[.@j]+","+@inventorylist_option_id2[.@j]+","+@inventorylist_option_value2[.@j]+","+@inventorylist_option_parameter2[.@j]+","+@inventorylist_option_id3[.@j]+","+@inventorylist_option_value3[.@j]+","+@inventorylist_option_parameter3[.@j]+","+@inventorylist_option_id4[.@j]+","+@inventorylist_option_value4[.@j]+","+@inventorylist_option_parameter4[.@j]+","+@inventorylist_option_id5[.@j]+","+@inventorylist_option_value5[.@j]+","+@inventorylist_option_parameter5[.@j]+","+@ah_meta_type+","+@ah_meta_subtype+","+@ah_meta_loc+","+@ah_meta_slots+","+@ah_meta_lvmin+","+@ah_meta_lvmax+",'pending',"+.@now+","+(.@now + 604800)+")";
 	.@rc = query_sql("SELECT LAST_INSERT_ID()", .@newid);
 	delitemidx @inventorylist_idx[.@j], .@qty;
 	query_sql "UPDATE `friheim_ah_listing` SET `status`='active' WHERE `id`="+.@newid[0]+" AND `status`='pending'";
@@ -660,10 +758,12 @@ S_OrderCreate:
 	mes "Escrow: " + callfunc("F_InsertComma", .@escrow) + " " + @ah_cur_label$ + " for 7 days.";
 	next;
 	if (select("Create order:Cancel") == 2) return;
+	@ah_meta_item = .@item;
+	callsub S_MetaSet;
 	.@now = gettimetick(2);
 	// Pending first, then debit, then activate: a failed debit
 	// deletes the pending row and escrows nothing.
-	query_sql "INSERT INTO `friheim_ah_order` (`account_id`,`char_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code`,`status`,`created_at`,`expires_at`) VALUES ("+.@acc+","+getcharid(0)+",'"+escape_sql(strcharinfo(0))+"',"+.@item+","+.@qty+","+.@price+",'"+escape_sql(@ah_cur_code$)+"','pending',"+.@now+","+(.@now + 604800)+")";
+	query_sql "INSERT INTO `friheim_ah_order` (`account_id`,`char_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`status`,`created_at`,`expires_at`) VALUES ("+.@acc+","+getcharid(0)+",'"+escape_sql(strcharinfo(0))+"',"+.@item+","+.@qty+","+.@price+",'"+escape_sql(@ah_cur_code$)+"',"+@ah_meta_type+","+@ah_meta_subtype+","+@ah_meta_loc+","+@ah_meta_slots+","+@ah_meta_lvmin+","+@ah_meta_lvmax+",'pending',"+.@now+","+(.@now + 604800)+")";
 	.@rc = query_sql("SELECT LAST_INSERT_ID()", .@newid);
 	@ah_cur_total = .@escrow;
 	callsub S_CurDebit;
@@ -680,7 +780,7 @@ S_OrderCreate:
 	return;
 
 S_OrderSell:
-	.@n = query_sql("SELECT `id`,`account_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code` FROM `friheim_ah_order` WHERE `status`='active' AND `amount`>0 ORDER BY `currency_code` ASC, `price` DESC LIMIT 200", .@id, .@acc, .@buyer$, .@item, .@amt, .@price, .@cur$);
+	.@n = query_sql("SELECT `id`,`account_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code` FROM `friheim_ah_order` WHERE `status`='active' AND `amount`>0 ORDER BY `currency_code` ASC, `price` DESC, `id` ASC LIMIT 200", .@id, .@acc, .@buyer$, .@item, .@amt, .@price, .@cur$);
 	.@menu$ = "";
 	.@shown = 0;
 	for (.@i = 0; .@i < .@n && .@shown < 20; .@i++) {
@@ -881,13 +981,25 @@ S_History:
 // answers with BEGIN/ROW/END data lines via friheim_ah_send, so no
 // Auction House traffic ever reaches the chat window.
 //   intent:  open | browse<TAB>term | sell | orders | mine | claims | history
-//            currencies
+//            currencies | categories[<TAB>currency_code]
+//            search<TAB>key=value... | orders_search<TAB>key=value...
+//              keys: term currency category min_price max_price
+//              refine_min refine_max cards=any|none|some card_id
+//              slots_min level_min level_max
+//              sort=price_asc|price_desc|newest|ending|amount_desc
+//              page page_size (empty term = browse all, safe)
+//            detail<TAB>listing_id | order_detail<TAB>order_id
+//            preview_list<TAB>inv_idx<TAB>qty<TAB>price<TAB>currency
+//            preview_order<TAB>item_id<TAB>qty<TAB>price<TAB>currency
+//            preview_buy<TAB>listing_id<TAB>qty
 //            buy<TAB>listing_id<TAB>qty
 //            list<TAB>inv_idx<TAB>qty<TAB>price[<TAB>currency_code]
 //            order_create<TAB>item_id<TAB>qty<TAB>price[<TAB>currency_code]
 //            order_sell<TAB>order_id<TAB>qty | order_cancel<TAB>order_id
 //            cancel<TAB>listing_id | claim<TAB>claim_id | claim_all
 //   data:    BEGIN<TAB>tab<TAB>status
+//            META<TAB>key=value... (search/preview/detail facts)
+//            ERR<TAB>code<TAB>message (structured, after BEGIN)
 //            ROW<TAB>kind<TAB>id<TAB>item_id<TAB>name<TAB>amount<TAB>price<TAB>extra<TAB>refine[<TAB>currency_code<TAB>currency_item_id]
 //            END
 //   Multi-currency (2026-12-27): currency_code is optional on
@@ -895,13 +1007,24 @@ S_History:
 //   and is appended to listing/order/mine/history/claim rows;
 //   price is always per unit in that currency. The currencies
 //   tab answers ROW currency/balance rows (see S_WCurrencies).
+//   Search rows append a metadata tail after currency_item_id:
+//   category, item_type, item_subtype, slots, equip_level_min,
+//   equip_level_max, expires_at, created_at, card1..card4,
+//   grade. Old clients ignore appended fields and the new
+//   verbs; price range/sort never compare across currencies.
 //   Full contract: friheim-api README "Auction House" + the
 //   catalogue table friheim_ah_currency.
 OnAhWindow:
 	.@payload$ = @ahw_payload$;
 	@ahw_payload$ = "";
+	if (.@payload$ == "") {
+		friheim_ah_send "ERR\tah_invalid_intent\tEmpty Auction House request.";
+		friheim_ah_send "END";
+		end;
+	}
 	explode(.@p$, .@payload$, "\t");
 	.@verb$ = .@p$[0];
+	.@argc = getarraysize(.@p$);
 	if (.@verb$ == "open" || .@verb$ == "browse") {
 		@ahw_term$ = getarraysize(.@p$) > 1 ? .@p$[1] : "";
 		callsub S_WBrowse, "";
@@ -917,24 +1040,56 @@ OnAhWindow:
 		callsub S_WHistory, "";
 	} else if (.@verb$ == "currencies") {
 		callsub S_WCurrencies, "";
-	} else if (.@verb$ == "buy") {
+	} else if (.@verb$ == "categories") {
+		callsub S_WCategories, .@argc > 1 ? .@p$[1] : "";
+	} else if (.@verb$ == "search") {
+		callsub S_WSearch, .@payload$, 1;
+	} else if (.@verb$ == "orders_search") {
+		callsub S_WSearch, .@payload$, 0;
+	} else if (.@verb$ == "detail" && .@argc > 1) {
+		callsub S_WDetail, atoi(.@p$[1]), 1;
+	} else if (.@verb$ == "order_detail" && .@argc > 1) {
+		callsub S_WDetail, atoi(.@p$[1]), 0;
+	} else if (.@verb$ == "preview_list" && .@argc > 4) {
+		callsub S_WPreviewList, atoi(.@p$[1]), atoi(.@p$[2]), atoi(.@p$[3]), .@p$[4];
+	} else if (.@verb$ == "preview_order" && .@argc > 4) {
+		callsub S_WPreviewOrder, atoi(.@p$[1]), atoi(.@p$[2]), atoi(.@p$[3]), .@p$[4];
+	} else if (.@verb$ == "preview_buy" && .@argc > 2) {
+		callsub S_WPreviewBuy, atoi(.@p$[1]), atoi(.@p$[2]);
+	} else if (.@verb$ == "buy" && .@argc > 2) {
 		callsub S_WBuy, atoi(.@p$[1]), atoi(.@p$[2]);
-	} else if (.@verb$ == "list") {
-		callsub S_WList, atoi(.@p$[1]), atoi(.@p$[2]), atoi(.@p$[3]), getarraysize(.@p$) > 4 ? .@p$[4] : "zeny";
-	} else if (.@verb$ == "order_create") {
-		callsub S_WOrderCreate, atoi(.@p$[1]), atoi(.@p$[2]), atoi(.@p$[3]), getarraysize(.@p$) > 4 ? .@p$[4] : "zeny";
-	} else if (.@verb$ == "order_sell") {
+	} else if (.@verb$ == "list" && .@argc > 3) {
+		callsub S_WList, atoi(.@p$[1]), atoi(.@p$[2]), atoi(.@p$[3]), .@argc > 4 ? .@p$[4] : "zeny";
+	} else if (.@verb$ == "order_create" && .@argc > 3) {
+		callsub S_WOrderCreate, atoi(.@p$[1]), atoi(.@p$[2]), atoi(.@p$[3]), .@argc > 4 ? .@p$[4] : "zeny";
+	} else if (.@verb$ == "order_sell" && .@argc > 2) {
 		callsub S_WOrderSell, atoi(.@p$[1]), atoi(.@p$[2]);
-	} else if (.@verb$ == "order_cancel") {
+	} else if (.@verb$ == "order_cancel" && .@argc > 1) {
 		callsub S_WOrderCancel, atoi(.@p$[1]);
-	} else if (.@verb$ == "cancel") {
+	} else if (.@verb$ == "cancel" && .@argc > 1) {
 		callsub S_WCancel, atoi(.@p$[1]);
-	} else if (.@verb$ == "claim") {
+	} else if (.@verb$ == "claim" && .@argc > 1) {
 		callsub S_WClaim, atoi(.@p$[1]);
 	} else if (.@verb$ == "claim_all") {
 		callsub S_WClaim, 0;
+	} else {
+		// Unknown or malformed intent: structured error, no
+		// state change, never a script error or a stuck window.
+		friheim_ah_send "ERR\tah_invalid_intent\tUnknown Auction House request.";
+		friheim_ah_send "END";
 	}
 	end;
+
+// Pending structured error for the next snapshot: window
+// actions set @ahw_err$ = "code\tmessage" before answering
+// with a fresh tab, so clients get a machine code, not only
+// status text. Cleared on flush; old clients ignore ERR.
+S_WErrFlush:
+	if (@ahw_err$ != "") {
+		friheim_ah_send "ERR\t" + @ahw_err$;
+		@ahw_err$ = "";
+	}
+	return;
 
 // Each S_W* tab sender takes a status line ("" for the default hint)
 // and always sends a full fresh snapshot after any action.
@@ -943,15 +1098,19 @@ S_WBrowse:
 	if (.@status$ == "")
 		.@status$ = "Grouped by currency, cheapest first. Price is per unit; tax is paid by the seller.";
 	friheim_ah_send "BEGIN\tbrowse\t" + .@status$;
+	callsub S_WErrFlush;
 	.@term$ = @ahw_term$;
-	.@n = query_sql("SELECT `id`,`account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`currency_code` FROM `friheim_ah_listing` WHERE `status`='active' AND `amount`>0 ORDER BY `currency_code` ASC, `price` ASC LIMIT 200", .@id, .@acc, .@seller$, .@item, .@amt, .@price, .@ref, .@cur$);
+	.@n = query_sql("SELECT `id`,`account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`expires_at`,`created_at`,`card1`,`card2`,`card3`,`card4`,`grade` FROM `friheim_ah_listing` WHERE `status`='active' AND `amount`>0 ORDER BY `currency_code` ASC, `price` ASC, `id` ASC LIMIT 200", .@id, .@acc, .@seller$, .@item, .@amt, .@price, .@ref, .@cur$, .@mtype, .@msub, .@mloc, .@mslots, .@mlvmin, .@mlvmax, .@mexp, .@mcreated, .@mc1, .@mc2, .@mc3, .@mc4, .@mgrade);
 	.@shown = 0;
 	for (.@i = 0; .@i < .@n && .@shown < 50; .@i++) {
 		if (.@term$ != "" && atoi(.@term$) != .@item[.@i] && compare(strtolower(getitemname(.@item[.@i])), strtolower(.@term$)) == 0)
 			continue;
 		@ah_cur_code$ = .@cur$[.@i];
 		callsub S_CurResolve;
-		friheim_ah_send "ROW\tlisting\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@seller$[.@i] + "\t" + .@ref[.@i] + "\t" + .@cur$[.@i] + "\t" + @ah_cur_item;
+		@ah_cat_type = .@mtype[.@i];
+		@ah_cat_loc = .@mloc[.@i];
+		callsub S_CategoryOf;
+		friheim_ah_send "ROW\tlisting\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@seller$[.@i] + "\t" + .@ref[.@i] + "\t" + .@cur$[.@i] + "\t" + @ah_cur_item + "\t" + @ah_cat$ + "\t" + .@mtype[.@i] + "\t" + .@msub[.@i] + "\t" + .@mslots[.@i] + "\t" + .@mlvmin[.@i] + "\t" + .@mlvmax[.@i] + "\t" + .@mexp[.@i] + "\t" + .@mcreated[.@i] + "\t" + .@mc1[.@i] + "\t" + .@mc2[.@i] + "\t" + .@mc3[.@i] + "\t" + .@mc4[.@i] + "\t" + .@mgrade[.@i];
 		.@shown++;
 	}
 	friheim_ah_send "END";
@@ -962,12 +1121,18 @@ S_WSell:
 	if (.@status$ == "")
 		.@status$ = "Pick an item, quantity, price per unit and currency, then List. Tax on sale; 7 days.";
 	friheim_ah_send "BEGIN\tsell\t" + .@status$;
+	callsub S_WErrFlush;
 	getinventorylist;
 	.@shown = 0;
-	for (.@i = 0; .@i < @inventorylist_count && .@shown < 50; .@i++) {
+	for (.@i = 0; .@i < @inventorylist_count && .@shown < 100; .@i++) {
 		if (@inventorylist_equip[.@i] != 0 || @inventorylist_bound[.@i] != 0 || @inventorylist_expire[.@i] != 0)
 			continue;
-		friheim_ah_send "ROW\tinv\t" + @inventorylist_idx[.@i] + "\t" + @inventorylist_id[.@i] + "\t" + getitemname(@inventorylist_id[.@i]) + "\t" + @inventorylist_amount[.@i] + "\t0\t\t" + @inventorylist_refine[.@i];
+		@ah_meta_item = @inventorylist_id[.@i];
+		callsub S_MetaSet;
+		@ah_cat_type = @ah_meta_type;
+		@ah_cat_loc = @ah_meta_loc;
+		callsub S_CategoryOf;
+		friheim_ah_send "ROW\tinv\t" + @inventorylist_idx[.@i] + "\t" + @inventorylist_id[.@i] + "\t" + getitemname(@inventorylist_id[.@i]) + "\t" + @inventorylist_amount[.@i] + "\t0\t\t" + @inventorylist_refine[.@i] + "\t\t0\t" + @ah_cat$ + "\t" + @ah_meta_type + "\t" + @ah_meta_subtype + "\t" + @ah_meta_slots + "\t" + @ah_meta_lvmin + "\t" + @ah_meta_lvmax + "\t0\t0\t" + @inventorylist_card1[.@i] + "\t" + @inventorylist_card2[.@i] + "\t" + @inventorylist_card3[.@i] + "\t" + @inventorylist_card4[.@i] + "\t" + @inventorylist_enchantgrade[.@i];
 		.@shown++;
 	}
 	friheim_ah_send "END";
@@ -978,12 +1143,16 @@ S_WOrders:
 	if (.@status$ == "")
 		.@status$ = "Sell into a buy order, or create one: item ID, quantity, price, currency. Payment is escrowed up front.";
 	friheim_ah_send "BEGIN\torders\t" + .@status$;
-	.@n = query_sql("SELECT `id`,`account_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code` FROM `friheim_ah_order` WHERE `status`='active' AND `amount`>0 ORDER BY `currency_code` ASC, `price` DESC LIMIT 50", .@id, .@acc, .@buyer$, .@item, .@amt, .@price, .@cur$);
+	callsub S_WErrFlush;
+	.@n = query_sql("SELECT `id`,`account_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`expires_at`,`created_at` FROM `friheim_ah_order` WHERE `status`='active' AND `amount`>0 ORDER BY `currency_code` ASC, `price` DESC LIMIT 50", .@id, .@acc, .@buyer$, .@item, .@amt, .@price, .@cur$, .@mtype, .@msub, .@mloc, .@mslots, .@mlvmin, .@mlvmax, .@mexp, .@mcreated);
 	for (.@i = 0; .@i < .@n; .@i++) {
 		.@kind$ = .@acc[.@i] == getcharid(3) ? "myorder" : "order";
 		@ah_cur_code$ = .@cur$[.@i];
 		callsub S_CurResolve;
-		friheim_ah_send "ROW\t" + .@kind$ + "\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@buyer$[.@i] + "\t0\t" + .@cur$[.@i] + "\t" + @ah_cur_item;
+		@ah_cat_type = .@mtype[.@i];
+		@ah_cat_loc = .@mloc[.@i];
+		callsub S_CategoryOf;
+		friheim_ah_send "ROW\t" + .@kind$ + "\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@buyer$[.@i] + "\t0\t" + .@cur$[.@i] + "\t" + @ah_cur_item + "\t" + @ah_cat$ + "\t" + .@mtype[.@i] + "\t" + .@msub[.@i] + "\t" + .@mslots[.@i] + "\t" + .@mlvmin[.@i] + "\t" + .@mlvmax[.@i] + "\t" + .@mexp[.@i] + "\t" + .@mcreated[.@i] + "\t0\t0\t0\t0\t0";
 	}
 	friheim_ah_send "END";
 	return;
@@ -993,11 +1162,15 @@ S_WMine:
 	if (.@status$ == "")
 		.@status$ = "Your storefront (max 20 listings). Cancel returns items under Claims.";
 	friheim_ah_send "BEGIN\tmine\t" + .@status$;
-	.@n = query_sql("SELECT `id`,`item_id`,`amount`,`price`,`refine`,`currency_code` FROM `friheim_ah_listing` WHERE `account_id`=" + getcharid(3) + " AND `status`='active' ORDER BY `id` DESC LIMIT 20", .@id, .@item, .@amt, .@price, .@ref, .@cur$);
+	callsub S_WErrFlush;
+	.@n = query_sql("SELECT `id`,`item_id`,`amount`,`price`,`refine`,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`expires_at`,`created_at`,`card1`,`card2`,`card3`,`card4`,`grade` FROM `friheim_ah_listing` WHERE `account_id`=" + getcharid(3) + " AND `status`='active' ORDER BY `id` DESC LIMIT 20", .@id, .@item, .@amt, .@price, .@ref, .@cur$, .@mtype, .@msub, .@mloc, .@mslots, .@mlvmin, .@mlvmax, .@mexp, .@mcreated, .@mc1, .@mc2, .@mc3, .@mc4, .@mgrade);
 	for (.@i = 0; .@i < .@n; .@i++) {
 		@ah_cur_code$ = .@cur$[.@i];
 		callsub S_CurResolve;
-		friheim_ah_send "ROW\tmine\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t\t" + .@ref[.@i] + "\t" + .@cur$[.@i] + "\t" + @ah_cur_item;
+		@ah_cat_type = .@mtype[.@i];
+		@ah_cat_loc = .@mloc[.@i];
+		callsub S_CategoryOf;
+		friheim_ah_send "ROW\tmine\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t\t" + .@ref[.@i] + "\t" + .@cur$[.@i] + "\t" + @ah_cur_item + "\t" + @ah_cat$ + "\t" + .@mtype[.@i] + "\t" + .@msub[.@i] + "\t" + .@mslots[.@i] + "\t" + .@mlvmin[.@i] + "\t" + .@mlvmax[.@i] + "\t" + .@mexp[.@i] + "\t" + .@mcreated[.@i] + "\t" + .@mc1[.@i] + "\t" + .@mc2[.@i] + "\t" + .@mc3[.@i] + "\t" + .@mc4[.@i] + "\t" + .@mgrade[.@i];
 	}
 	friheim_ah_send "END";
 	return;
@@ -1007,7 +1180,8 @@ S_WClaims:
 	if (.@status$ == "")
 		.@status$ = "Sale proceeds, returns and filled buy orders wait here.";
 	friheim_ah_send "BEGIN\tclaims\t" + .@status$;
-	.@n = query_sql("SELECT `id`,`kind`,`zeny`,`item_id`,`amount`,`note`,`currency_code`,`currency_amount` FROM `friheim_ah_claim` WHERE `account_id`=" + getcharid(3) + " ORDER BY `id` ASC LIMIT 50", .@id, .@kind$, .@zeny, .@item, .@amt, .@note$, .@cur$, .@camt);
+	callsub S_WErrFlush;
+	.@n = query_sql("SELECT `id`,`kind`,`zeny`,`item_id`,`amount`,`note`,`currency_code`,`currency_amount`,`refine`,`card1`,`card2`,`card3`,`card4`,`grade`,`created_at` FROM `friheim_ah_claim` WHERE `account_id`=" + getcharid(3) + " ORDER BY `id` ASC LIMIT 50", .@id, .@kind$, .@zeny, .@item, .@amt, .@note$, .@cur$, .@camt, .@ref, .@c1, .@c2, .@c3, .@c4, .@grade, .@created);
 	for (.@i = 0; .@i < .@n; .@i++) {
 		if (.@kind$[.@i] == "zeny")
 			friheim_ah_send "ROW\tclaim_zeny\t" + .@id[.@i] + "\t0\t" + .@note$[.@i] + "\t1\t" + .@zeny[.@i] + "\t\t0\tzeny\t0";
@@ -1015,8 +1189,14 @@ S_WClaims:
 			@ah_cur_code$ = .@cur$[.@i];
 			callsub S_CurResolve;
 			friheim_ah_send "ROW\tclaim_currency\t" + .@id[.@i] + "\t" + @ah_cur_item + "\t" + @ah_cur_label$ + "\t1\t" + .@camt[.@i] + "\t" + .@note$[.@i] + "\t0\t" + .@cur$[.@i] + "\t" + @ah_cur_item;
-		} else
-			friheim_ah_send "ROW\tclaim_item\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t0\t" + .@note$[.@i] + "\t0\tzeny\t0";
+		} else {
+			@ah_meta_item = .@item[.@i];
+			callsub S_MetaSet;
+			@ah_cat_type = @ah_meta_type;
+			@ah_cat_loc = @ah_meta_loc;
+			callsub S_CategoryOf;
+			friheim_ah_send "ROW\tclaim_item\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t0\t" + .@note$[.@i] + "\t" + .@ref[.@i] + "\tzeny\t0\t" + @ah_cat$ + "\t" + @ah_meta_type + "\t" + @ah_meta_subtype + "\t" + @ah_meta_slots + "\t" + @ah_meta_lvmin + "\t" + @ah_meta_lvmax + "\t0\t" + .@created[.@i] + "\t" + .@c1[.@i] + "\t" + .@c2[.@i] + "\t" + .@c3[.@i] + "\t" + .@c4[.@i] + "\t" + .@grade[.@i];
+		}
 	}
 	friheim_ah_send "END";
 	return;
@@ -1026,11 +1206,12 @@ S_WHistory:
 	if (.@status$ == "")
 		.@status$ = "Your recent Auction House trades.";
 	friheim_ah_send "BEGIN\thistory\t" + .@status$;
-	.@n = query_sql("SELECT `kind`,`item_id`,`amount`,`price`,`counterpart`,`currency_code` FROM `friheim_ah_history` WHERE `account_id`=" + getcharid(3) + " ORDER BY `id` DESC LIMIT 50", .@kind$, .@item, .@amt, .@price, .@who$, .@cur$);
+	callsub S_WErrFlush;
+	.@n = query_sql("SELECT `id`,`kind`,`item_id`,`amount`,`price`,`counterpart`,`currency_code`,`created_at` FROM `friheim_ah_history` WHERE `account_id`=" + getcharid(3) + " ORDER BY `id` DESC LIMIT 50", .@hid, .@kind$, .@item, .@amt, .@price, .@who$, .@cur$, .@created);
 	for (.@i = 0; .@i < .@n; .@i++) {
 		@ah_cur_code$ = .@cur$[.@i];
 		callsub S_CurResolve;
-		friheim_ah_send "ROW\thist_" + .@kind$[.@i] + "\t0\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@who$[.@i] + "\t0\t" + .@cur$[.@i] + "\t" + @ah_cur_item;
+		friheim_ah_send "ROW\thist_" + .@kind$[.@i] + "\t" + .@hid[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@who$[.@i] + "\t0\t" + .@cur$[.@i] + "\t" + @ah_cur_item + "\tother\t-1\t0\t0\t0\t0\t0\t" + .@created[.@i] + "\t0\t0\t0\t0\t0";
 	}
 	friheim_ah_send "END";
 	return;
@@ -1046,14 +1227,385 @@ S_WCurrencies:
 	if (.@status$ == "")
 		.@status$ = "Currencies you can price in. Earned credits come from gameplay only; cosmetic credits price costume items only.";
 	friheim_ah_send "BEGIN\tcurrencies\t" + .@status$;
-	.@n = query_sql("SELECT `code`,`kind`,`item_id`,`label`,`enabled`,`tax_percent`,`max_price` FROM `friheim_ah_currency` ORDER BY `sort_order` ASC, `code` ASC LIMIT 50", .@code$, .@kind$, .@item, .@label$, .@enabled, .@tax, .@maxp);
+	callsub S_WErrFlush;
+	.@n = query_sql("SELECT `code`,`kind`,`item_id`,`label`,`enabled`,`tax_percent`,`max_price`,`max_total` FROM `friheim_ah_currency` ORDER BY `sort_order` ASC, `code` ASC LIMIT 50", .@code$, .@kind$, .@item, .@label$, .@enabled, .@tax, .@maxp, .@maxt);
 	for (.@i = 0; .@i < .@n; .@i++) {
 		@ah_cur_code$ = .@code$[.@i];
 		callsub S_CurResolve;
-		friheim_ah_send "ROW\tcurrency\t" + .@code$[.@i] + "\t" + .@item[.@i] + "\t" + @ah_cur_label$ + "\t" + .@enabled[.@i] + "\t" + .@tax[.@i] + "\t" + .@kind$[.@i] + "\t" + .@maxp[.@i];
+		friheim_ah_send "ROW\tcurrency\t" + .@code$[.@i] + "\t" + .@item[.@i] + "\t" + @ah_cur_label$ + "\t" + .@enabled[.@i] + "\t" + .@tax[.@i] + "\t" + .@kind$[.@i] + "\t" + .@maxp[.@i] + "\t" + .@maxt[.@i] + "\t7";
 		callsub S_CurBalance;
-		friheim_ah_send "ROW\tbalance\t" + .@code$[.@i] + "\t" + .@item[.@i] + "\t" + @ah_cur_label$ + "\t" + @ah_cur_bal + "\t0\t" + .@kind$[.@i] + "\t0";
+		friheim_ah_send "ROW\tbalance\t" + .@code$[.@i] + "\t" + .@item[.@i] + "\t" + @ah_cur_label$ + "\t" + @ah_cur_bal + "\t0\t" + .@kind$[.@i] + "\t0\t" + .@maxt[.@i] + "\t7";
 	}
+	friheim_ah_send "END";
+	return;
+
+// Digits-only check for search values (@ah_chk$ in,
+// @ah_chk_ok/@ah_chk_val out). Empty is not a number here;
+// callers treat an empty value as "filter absent".
+S_IsDigits:
+	@ah_chk_ok = 0;
+	@ah_chk_val = 0;
+	if (@ah_chk$ == "" || getstrlen(@ah_chk$) > 12)
+		return;
+	for (.@ci = 0; .@ci < getstrlen(@ah_chk$); .@ci++) {
+		if (strpos("0123456789", substr(@ah_chk$, .@ci, .@ci)) < 0)
+			return;
+	}
+	@ah_chk_val = atoi(@ah_chk$);
+	@ah_chk_ok = 1;
+	return;
+
+// Full-screen search: categories/filters left, results right.
+// getarg(0) = whole intent payload, getarg(1) = 1 listings /
+// 0 buy orders. Every filter is validated here; SQL is built
+// only from fixed fragments and validated integers/codes.
+// Price range needs one exact currency and price sorts group
+// by currency first: amounts of different currencies are
+// never compared. Empty term browses everything (safe).
+S_WSearch:
+	.@listing = getarg(1);
+	.@tab$ = .@listing ? "browse" : "orders";
+	explode(.@p$, getarg(0), "\t");
+	.@term$ = "";
+	.@currency$ = "";
+	.@category$ = "all";
+	.@sort$ = .@listing ? "price_asc" : "price_desc";
+	.@page = 1;
+	.@page_size = 50;
+	.@min_price = -1;
+	.@max_price = -1;
+	.@refine_min = -1;
+	.@refine_max = -1;
+	.@cards$ = "any";
+	.@card_id = 0;
+	.@slots_min = -1;
+	.@level_min = -1;
+	.@level_max = -1;
+	.@err$ = "";
+	.@errmsg$ = "";
+	for (.@i = 1; .@i < getarraysize(.@p$) && .@err$ == ""; .@i++) {
+		.@field$ = .@p$[.@i];
+		if (.@field$ == "")
+			continue;
+		.@pos = strpos(.@field$, "=");
+		if (.@pos < 1) {
+			.@err$ = "ah_invalid_filter";
+			.@errmsg$ = "Invalid search filter.";
+			break;
+		}
+		.@key$ = substr(.@field$, 0, .@pos - 1);
+		.@val$ = .@pos + 1 < getstrlen(.@field$) ? substr(.@field$, .@pos + 1, getstrlen(.@field$) - 1) : "";
+		if (.@key$ == "term") {
+			.@term$ = .@val$;
+		} else if (.@key$ == "currency") {
+			.@currency$ = .@val$;
+		} else if (.@key$ == "category") {
+			.@category$ = .@val$ == "" ? "all" : .@val$;
+		} else if (.@key$ == "sort") {
+			.@sort$ = .@val$;
+		} else if (.@key$ == "cards") {
+			.@cards$ = .@val$ == "" ? "any" : .@val$;
+		} else if (.@key$ == "min_price" || .@key$ == "max_price" || .@key$ == "refine_min" || .@key$ == "refine_max" || .@key$ == "card_id" || .@key$ == "slots_min" || .@key$ == "level_min" || .@key$ == "level_max" || .@key$ == "page" || .@key$ == "page_size") {
+			if (.@val$ != "") {
+				@ah_chk$ = .@val$;
+				callsub S_IsDigits;
+				if (!@ah_chk_ok) {
+					.@err$ = "ah_invalid_filter";
+					.@errmsg$ = "Invalid search filter value.";
+					break;
+				}
+				if (.@key$ == "min_price") .@min_price = @ah_chk_val;
+				else if (.@key$ == "max_price") .@max_price = @ah_chk_val;
+				else if (.@key$ == "refine_min") .@refine_min = @ah_chk_val;
+				else if (.@key$ == "refine_max") .@refine_max = @ah_chk_val;
+				else if (.@key$ == "card_id") .@card_id = @ah_chk_val;
+				else if (.@key$ == "slots_min") .@slots_min = @ah_chk_val;
+				else if (.@key$ == "level_min") .@level_min = @ah_chk_val;
+				else if (.@key$ == "level_max") .@level_max = @ah_chk_val;
+				else if (.@key$ == "page") .@page = @ah_chk_val;
+				else .@page_size = @ah_chk_val;
+			}
+		} else {
+			.@err$ = "ah_invalid_filter";
+			.@errmsg$ = "Unknown search filter.";
+		}
+	}
+	if (.@err$ == "" && .@category$ != "all" && .@category$ != "weapon" && .@category$ != "armor" && .@category$ != "costume" && .@category$ != "shadow" && .@category$ != "card" && .@category$ != "consumable" && .@category$ != "ammo" && .@category$ != "pet" && .@category$ != "etc" && .@category$ != "other") {
+		.@err$ = "ah_invalid_category";
+		.@errmsg$ = "That category does not exist.";
+	}
+	if (.@err$ == "" && .@sort$ != "price_asc" && .@sort$ != "price_desc" && .@sort$ != "newest" && .@sort$ != "ending" && .@sort$ != "amount_desc") {
+		.@err$ = "ah_invalid_sort";
+		.@errmsg$ = "That sort does not exist. Prices only sort inside one currency.";
+	}
+	if (.@err$ == "" && .@cards$ != "any" && .@cards$ != "none" && .@cards$ != "some") {
+		.@err$ = "ah_invalid_filter";
+		.@errmsg$ = "Invalid card filter.";
+	}
+	if (.@err$ == "" && !.@listing && (.@refine_min >= 0 || .@refine_max >= 0 || .@cards$ != "any" || .@card_id > 0)) {
+		.@err$ = "ah_invalid_filter";
+		.@errmsg$ = "Buy orders are plain stackable items: no refine or card filters.";
+	}
+	if (.@err$ == "" && ((.@min_price >= 0 && .@max_price >= 0 && .@min_price > .@max_price) || (.@refine_min > 20) || (.@refine_max > 20) || (.@refine_min >= 0 && .@refine_max >= 0 && .@refine_min > .@refine_max) || .@slots_min > 4 || .@level_min > 300 || .@level_max > 300 || (.@level_min >= 0 && .@level_max >= 0 && .@level_min > .@level_max))) {
+		.@err$ = "ah_invalid_filter";
+		.@errmsg$ = "Invalid search filter range.";
+	}
+	if (.@err$ == "" && (.@min_price >= 0 || .@max_price >= 0) && .@currency$ == "") {
+		.@err$ = "ah_price_filter_needs_currency";
+		.@errmsg$ = "A price range needs one exact currency: amounts of different currencies are never compared.";
+	}
+	if (.@err$ == "" && .@currency$ != "") {
+		@ah_cur_code$ = .@currency$;
+		callsub S_CurResolve;
+		if (!@ah_cur_ok) {
+			.@err$ = "ah_invalid_currency";
+			.@errmsg$ = "That currency does not exist.";
+		}
+	}
+	if (.@err$ != "") {
+		friheim_ah_send "BEGIN\t" + .@tab$ + "\t" + .@errmsg$;
+		friheim_ah_send "ERR\t" + .@err$ + "\t" + .@errmsg$;
+		friheim_ah_send "END";
+		return;
+	}
+	if (.@page < 1) .@page = 1;
+	if (.@page > 10000) .@page = 10000;
+	if (.@page_size < 1) .@page_size = 1;
+	if (.@page_size > 100) .@page_size = 100;
+	.@now = gettimetick(2);
+	.@where$ = "`status`='active' AND `amount`>0 AND `expires_at`>" + .@now;
+	@ah_chk$ = .@term$;
+	callsub S_IsDigits;
+	.@term_id = @ah_chk_ok ? @ah_chk_val : 0;
+	if (.@term_id > 0)
+		.@where$ = .@where$ + " AND `item_id`=" + .@term_id;
+	if (.@currency$ != "")
+		.@where$ = .@where$ + " AND `currency_code`='" + escape_sql(.@currency$) + "'";
+	@ah_cat$ = .@category$;
+	callsub S_CategorySql;
+	.@where$ = .@where$ + @ah_cat_sql$;
+	if (.@min_price >= 0) .@where$ = .@where$ + " AND `price`>=" + .@min_price;
+	if (.@max_price >= 0) .@where$ = .@where$ + " AND `price`<=" + .@max_price;
+	if (.@refine_min >= 0) .@where$ = .@where$ + " AND `refine`>=" + .@refine_min;
+	if (.@refine_max >= 0) .@where$ = .@where$ + " AND `refine`<=" + .@refine_max;
+	if (.@cards$ == "none")
+		.@where$ = .@where$ + " AND `card1`=0 AND `card2`=0 AND `card3`=0 AND `card4`=0";
+	else if (.@cards$ == "some")
+		.@where$ = .@where$ + " AND (`card1`!=0 OR `card2`!=0 OR `card3`!=0 OR `card4`!=0)";
+	if (.@card_id > 0)
+		.@where$ = .@where$ + " AND (`card1`=" + .@card_id + " OR `card2`=" + .@card_id + " OR `card3`=" + .@card_id + " OR `card4`=" + .@card_id + ")";
+	if (.@slots_min >= 0) .@where$ = .@where$ + " AND `slots`>=" + .@slots_min;
+	if (.@level_min >= 0) .@where$ = .@where$ + " AND `equip_level_min`>=" + .@level_min;
+	if (.@level_max >= 0) .@where$ = .@where$ + " AND `equip_level_min`<=" + .@level_max;
+	if (.@sort$ == "price_asc")
+		.@order$ = "`currency_code` ASC, `price` ASC, `id` ASC";
+	else if (.@sort$ == "price_desc")
+		.@order$ = "`currency_code` ASC, `price` DESC, `id` ASC";
+	else if (.@sort$ == "newest")
+		.@order$ = "`created_at` DESC, `id` DESC";
+	else if (.@sort$ == "ending")
+		.@order$ = "`expires_at` ASC, `id` ASC";
+	else
+		.@order$ = "`amount` DESC, `id` ASC";
+	// Scan cap: name matching happens here (the item db lives
+	// on this server), then pagination slices the kept rows.
+	// truncated=1 tells the client the scan hit the cap.
+	if (.@listing)
+		.@n = query_sql("SELECT `id`,`account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`expires_at`,`created_at`,`card1`,`card2`,`card3`,`card4`,`grade` FROM `friheim_ah_listing` WHERE " + .@where$ + " ORDER BY " + .@order$ + " LIMIT 501", .@id, .@acc, .@who$, .@item, .@amt, .@price, .@ref, .@cur$, .@mtype, .@msub, .@mloc, .@mslots, .@mlvmin, .@mlvmax, .@mexp, .@mcreated, .@mc1, .@mc2, .@mc3, .@mc4, .@mgrade);
+	else
+		.@n = query_sql("SELECT `id`,`account_id`,`buyer_name`,`item_id`,`amount`,`price`,0,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`expires_at`,`created_at`,0,0,0,0,0 FROM `friheim_ah_order` WHERE " + .@where$ + " ORDER BY " + .@order$ + " LIMIT 501", .@id, .@acc, .@who$, .@item, .@amt, .@price, .@ref, .@cur$, .@mtype, .@msub, .@mloc, .@mslots, .@mlvmin, .@mlvmax, .@mexp, .@mcreated, .@mc1, .@mc2, .@mc3, .@mc4, .@mgrade);
+	.@total = 0;
+	for (.@i = 0; .@i < .@n; .@i++) {
+		if (.@term$ != "" && .@term_id == 0 && compare(strtolower(getitemname(.@item[.@i])), strtolower(.@term$)) == 0)
+			continue;
+		.@keep[.@total] = .@i;
+		.@total++;
+	}
+	.@pages = .@total == 0 ? 0 : (.@total + .@page_size - 1) / .@page_size;
+	friheim_ah_send "BEGIN\t" + .@tab$ + "\t" + (.@total == 0 ? "No listings match those filters." : "Price is per unit in its currency; tax is paid by the seller.");
+	callsub S_WErrFlush;
+	friheim_ah_send "META\ttotal=" + .@total + "\tpage=" + .@page + "\tpage_size=" + .@page_size + "\tpages=" + .@pages + "\ttruncated=" + (.@n >= 501 ? 1 : 0) + "\tsort=" + .@sort$ + "\tcurrency=" + .@currency$ + "\tcategory=" + .@category$;
+	.@start = (.@page - 1) * .@page_size;
+	for (.@k = .@start; .@k < .@total && .@k < .@start + .@page_size; .@k++) {
+		.@i = .@keep[.@k];
+		@ah_cur_code$ = .@cur$[.@i];
+		callsub S_CurResolve;
+		@ah_cat_type = .@mtype[.@i];
+		@ah_cat_loc = .@mloc[.@i];
+		callsub S_CategoryOf;
+		.@kind$ = .@listing ? "listing" : (.@acc[.@i] == getcharid(3) ? "myorder" : "order");
+		friheim_ah_send "ROW\t" + .@kind$ + "\t" + .@id[.@i] + "\t" + .@item[.@i] + "\t" + getitemname(.@item[.@i]) + "\t" + .@amt[.@i] + "\t" + .@price[.@i] + "\t" + .@who$[.@i] + "\t" + .@ref[.@i] + "\t" + .@cur$[.@i] + "\t" + @ah_cur_item + "\t" + @ah_cat$ + "\t" + .@mtype[.@i] + "\t" + .@msub[.@i] + "\t" + .@mslots[.@i] + "\t" + .@mlvmin[.@i] + "\t" + .@mlvmax[.@i] + "\t" + .@mexp[.@i] + "\t" + .@mcreated[.@i] + "\t" + .@mc1[.@i] + "\t" + .@mc2[.@i] + "\t" + .@mc3[.@i] + "\t" + .@mc4[.@i] + "\t" + .@mgrade[.@i];
+	}
+	friheim_ah_send "END";
+	return;
+
+// Category counts for the left panel (active listings,
+// optionally inside one currency).
+S_WCategories:
+	.@currency$ = getarg(0);
+	if (.@currency$ != "") {
+		@ah_cur_code$ = .@currency$;
+		callsub S_CurResolve;
+		if (!@ah_cur_ok) {
+			friheim_ah_send "BEGIN\tcategories\tThat currency does not exist.";
+			friheim_ah_send "ERR\tah_invalid_currency\tThat currency does not exist.";
+			friheim_ah_send "END";
+			return;
+		}
+	}
+	setarray .@catid$[0], "all", "weapon", "armor", "costume", "shadow", "card", "consumable", "ammo", "pet", "etc", "other";
+	setarray .@catlabel$[0], "All", "Weapons", "Armor", "Costumes", "Shadow gear", "Cards", "Consumables", "Ammunition", "Pets", "Etc.", "Other";
+	friheim_ah_send "BEGIN\tcategories\tCategories";
+	friheim_ah_send "META\tcurrency=" + .@currency$;
+	.@now = gettimetick(2);
+	for (.@i = 0; .@i < getarraysize(.@catid$); .@i++) {
+		@ah_cat$ = .@catid$[.@i];
+		callsub S_CategorySql;
+		.@where$ = "`status`='active' AND `amount`>0 AND `expires_at`>" + .@now + @ah_cat_sql$;
+		if (.@currency$ != "")
+			.@where$ = .@where$ + " AND `currency_code`='" + escape_sql(.@currency$) + "'";
+		.@n = query_sql("SELECT COUNT(*) FROM `friheim_ah_listing` WHERE " + .@where$, .@cnt);
+		friheim_ah_send "ROW\tcategory\t0\t0\t" + .@catlabel$[.@i] + "\t" + .@cnt[0] + "\t0\t" + .@catid$[.@i] + "\t0";
+	}
+	friheim_ah_send "END";
+	return;
+
+// One listing/buy order in full detail, with the authoritative
+// fee preview at the listed amount. Own rows stay visible in
+// any status (Mine panel); others only while active.
+S_WDetail:
+	.@id = getarg(0);
+	.@listing = getarg(1);
+	.@tab$ = .@listing ? "detail" : "order_detail";
+	if (.@listing)
+		.@n = query_sql("SELECT `id`,`account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`expires_at`,`created_at`,`card1`,`card2`,`card3`,`card4`,`grade`,`status` FROM `friheim_ah_listing` WHERE `id`=" + .@id, .@rid, .@acc, .@who$, .@item, .@amt, .@price, .@ref, .@cur$, .@mtype, .@msub, .@mloc, .@mslots, .@mlvmin, .@mlvmax, .@mexp, .@mcreated, .@mc1, .@mc2, .@mc3, .@mc4, .@mgrade, .@status$);
+	else
+		.@n = query_sql("SELECT `id`,`account_id`,`buyer_name`,`item_id`,`amount`,`price`,0,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`expires_at`,`created_at`,0,0,0,0,0,`status` FROM `friheim_ah_order` WHERE `id`=" + .@id, .@rid, .@acc, .@who$, .@item, .@amt, .@price, .@ref, .@cur$, .@mtype, .@msub, .@mloc, .@mslots, .@mlvmin, .@mlvmax, .@mexp, .@mcreated, .@mc1, .@mc2, .@mc3, .@mc4, .@mgrade, .@status$);
+	if (.@n != 1 || (.@status$[0] != "active" && .@acc[0] != getcharid(3))) {
+		.@code$ = .@listing ? "ah_listing_unavailable" : "ah_order_unavailable";
+		.@msg$ = .@listing ? "That listing is gone." : "That buy order is gone.";
+		friheim_ah_send "BEGIN\t" + .@tab$ + "\t" + .@msg$;
+		friheim_ah_send "ERR\t" + .@code$ + "\t" + .@msg$;
+		friheim_ah_send "END";
+		return;
+	}
+	@ah_cur_code$ = .@cur$[0];
+	callsub S_CurResolve;
+	.@total = .@price[0] * .@amt[0];
+	.@tax = .@total * @ah_cur_tax / 100;
+	@ah_cat_type = .@mtype[0];
+	@ah_cat_loc = .@mloc[0];
+	callsub S_CategoryOf;
+	friheim_ah_send "BEGIN\t" + .@tab$ + "\t" + getitemname(.@item[0]);
+	friheim_ah_send "META\ttotal=" + .@total + "\ttax=" + .@tax + "\tproceeds=" + (.@total - .@tax) + "\ttax_percent=" + @ah_cur_tax + "\tduration_days=7\texpires_at=" + .@mexp[0] + "\tmine=" + (.@acc[0] == getcharid(3) ? 1 : 0) + "\tstatus=" + .@status$[0];
+	.@kind$ = .@listing ? "listing" : (.@acc[0] == getcharid(3) ? "myorder" : "order");
+	friheim_ah_send "ROW\t" + .@kind$ + "\t" + .@rid[0] + "\t" + .@item[0] + "\t" + getitemname(.@item[0]) + "\t" + .@amt[0] + "\t" + .@price[0] + "\t" + .@who$[0] + "\t" + .@ref[0] + "\t" + .@cur$[0] + "\t" + @ah_cur_item + "\t" + @ah_cat$ + "\t" + .@mtype[0] + "\t" + .@msub[0] + "\t" + .@mslots[0] + "\t" + .@mlvmin[0] + "\t" + .@mlvmax[0] + "\t" + .@mexp[0] + "\t" + .@mcreated[0] + "\t" + .@mc1[0] + "\t" + .@mc2[0] + "\t" + .@mc3[0] + "\t" + .@mc4[0] + "\t" + .@mgrade[0];
+	friheim_ah_send "END";
+	return;
+
+// Authoritative fee/duration previews: no state changes, the
+// trade recomputes everything. ERR carries a stable code.
+S_WPreviewErr:
+	friheim_ah_send "BEGIN\tpreview\t" + getarg(1);
+	friheim_ah_send "ERR\t" + getarg(0) + "\t" + getarg(1);
+	friheim_ah_send "END";
+	return;
+
+S_WPreviewList:
+	.@idx = getarg(0);
+	.@qty = getarg(1);
+	.@price = getarg(2);
+	@ah_cur_code$ = getarg(3);
+	callsub S_CurResolve;
+	if (!@ah_cur_ok || !@ah_cur_enabled) { callsub S_WPreviewErr, "ah_invalid_currency", "Unknown or disabled currency."; return; }
+	.@n = query_sql("SELECT COUNT(*) FROM `friheim_ah_listing` WHERE `account_id`=" + getcharid(3) + " AND `status`='active'", .@cnt);
+	if (.@cnt[0] >= 20) { callsub S_WPreviewErr, "ah_storefront_full", "Your storefront is full (20 listings)."; return; }
+	if (.@price < 1 || .@price > @ah_cur_max_price || .@qty < 1 || .@qty > @ah_cur_max_total / .@price) { callsub S_WPreviewErr, "ah_invalid_preview", "Price or quantity does not fit this currency."; return; }
+	getinventorylist;
+	.@found = -1;
+	for (.@j = 0; .@j < @inventorylist_count; .@j++) {
+		if (@inventorylist_idx[.@j] == .@idx && @inventorylist_equip[.@j] == 0 && @inventorylist_bound[.@j] == 0 && @inventorylist_expire[.@j] == 0) {
+			.@found = .@j;
+			break;
+		}
+	}
+	if (.@found < 0) { callsub S_WPreviewErr, "ah_item_unavailable", "That item is no longer available."; return; }
+	.@j = .@found;
+	if (.@qty > @inventorylist_amount[.@j]) { callsub S_WPreviewErr, "ah_invalid_quantity", "Invalid quantity."; return; }
+	.@item = @inventorylist_id[.@j];
+	@ah_check_item = .@item;
+	callsub S_CurCosmeticCheck;
+	if (!@ah_cur_ok) { callsub S_WPreviewErr, "ah_cosmetic_only", "Cosmetic Credits can only price costume items (no stats, no slots)."; return; }
+	callsub S_CurResolve;
+	.@total = .@qty * .@price;
+	.@tax = .@total * @ah_cur_tax / 100;
+	@ah_meta_item = .@item;
+	callsub S_MetaSet;
+	@ah_cat_type = @ah_meta_type;
+	@ah_cat_loc = @ah_meta_loc;
+	callsub S_CategoryOf;
+	friheim_ah_send "BEGIN\tpreview\tList preview: tax is taken when it sells.";
+	friheim_ah_send "META\ttotal=" + .@total + "\ttax=" + .@tax + "\tproceeds=" + (.@total - .@tax) + "\ttax_percent=" + @ah_cur_tax + "\tduration_days=7\texpires_at=" + (gettimetick(2) + 604800) + "\tmax_price=" + @ah_cur_max_price + "\tmax_total=" + @ah_cur_max_total + "\tlistings_used=" + .@cnt[0] + "\tlistings_max=20";
+	friheim_ah_send "ROW\tpreview\t0\t" + .@item + "\t" + getitemname(.@item) + "\t" + .@qty + "\t" + .@price + "\t" + .@total + "\t" + @inventorylist_refine[.@j] + "\t" + @ah_cur_code$ + "\t" + @ah_cur_item + "\t" + @ah_cat$ + "\t" + @ah_meta_type + "\t" + @ah_meta_subtype + "\t" + @ah_meta_slots + "\t" + @ah_meta_lvmin + "\t" + @ah_meta_lvmax + "\t" + (gettimetick(2) + 604800) + "\t0\t" + @inventorylist_card1[.@j] + "\t" + @inventorylist_card2[.@j] + "\t" + @inventorylist_card3[.@j] + "\t" + @inventorylist_card4[.@j] + "\t" + @inventorylist_enchantgrade[.@j];
+	friheim_ah_send "END";
+	return;
+
+S_WPreviewOrder:
+	.@item = getarg(0);
+	.@qty = getarg(1);
+	.@price = getarg(2);
+	@ah_cur_code$ = getarg(3);
+	callsub S_CurResolve;
+	if (!@ah_cur_ok || !@ah_cur_enabled) { callsub S_WPreviewErr, "ah_invalid_currency", "Unknown or disabled currency."; return; }
+	.@n = query_sql("SELECT COUNT(*) FROM `friheim_ah_order` WHERE `account_id`=" + getcharid(3) + " AND `status`='active'", .@cnt);
+	if (.@cnt[0] >= 20) { callsub S_WPreviewErr, "ah_order_limit", "You already have 20 buy orders."; return; }
+	.@type = getiteminfo(.@item, ITEMINFO_TYPE);
+	if (.@item < 1 || getitemname(.@item) == "null" || (.@type != 0 && .@type != 2 && .@type != 3 && .@type != 6 && .@type != 10 && .@type != 11)) { callsub S_WPreviewErr, "ah_item_unavailable", "That item cannot have a buy order (plain stackable items only)."; return; }
+	@ah_check_item = .@item;
+	callsub S_CurCosmeticCheck;
+	if (!@ah_cur_ok) { callsub S_WPreviewErr, "ah_cosmetic_only", "Cosmetic Credits can only price costume items (no stats, no slots)."; return; }
+	callsub S_CurResolve;
+	if (.@qty < 1 || .@qty > 10000 || .@price < 1 || .@price > @ah_cur_max_price || .@qty > @ah_cur_max_total / .@price) { callsub S_WPreviewErr, "ah_invalid_preview", "Quantity or price does not fit this currency."; return; }
+	.@total = .@qty * .@price;
+	.@tax = .@total * @ah_cur_tax / 100;
+	callsub S_CurBalance;
+	@ah_meta_item = .@item;
+	callsub S_MetaSet;
+	@ah_cat_type = @ah_meta_type;
+	@ah_cat_loc = @ah_meta_loc;
+	callsub S_CategoryOf;
+	friheim_ah_send "BEGIN\tpreview\tBuy order preview: payment is escrowed up front.";
+	if (@ah_cur_bal < .@total)
+		friheim_ah_send "ERR\tah_insufficient_balance\tEscrow needs " + .@total + " " + @ah_cur_label$ + " (you have " + @ah_cur_bal + ").";
+	friheim_ah_send "META\ttotal=" + .@total + "\ttax=" + .@tax + "\tproceeds=" + (.@total - .@tax) + "\ttax_percent=" + @ah_cur_tax + "\tduration_days=7\texpires_at=" + (gettimetick(2) + 604800) + "\tmax_price=" + @ah_cur_max_price + "\tmax_total=" + @ah_cur_max_total + "\tbalance=" + @ah_cur_bal + "\torders_used=" + .@cnt[0] + "\torders_max=20";
+	friheim_ah_send "ROW\tpreview\t0\t" + .@item + "\t" + getitemname(.@item) + "\t" + .@qty + "\t" + .@price + "\t" + .@total + "\t0\t" + @ah_cur_code$ + "\t" + @ah_cur_item + "\t" + @ah_cat$ + "\t" + @ah_meta_type + "\t" + @ah_meta_subtype + "\t" + @ah_meta_slots + "\t" + @ah_meta_lvmin + "\t" + @ah_meta_lvmax + "\t" + (gettimetick(2) + 604800) + "\t0\t0\t0\t0\t0\t0";
+	friheim_ah_send "END";
+	return;
+
+S_WPreviewBuy:
+	.@id = getarg(0);
+	.@qty = getarg(1);
+	.@n = query_sql("SELECT `account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`expires_at`,`created_at`,`card1`,`card2`,`card3`,`card4`,`grade` FROM `friheim_ah_listing` WHERE `id`=" + .@id + " AND `status`='active'", .@acc, .@who$, .@item, .@amt, .@price, .@ref, .@cur$, .@mtype, .@msub, .@mloc, .@mslots, .@mlvmin, .@mlvmax, .@mexp, .@mcreated, .@mc1, .@mc2, .@mc3, .@mc4, .@mgrade);
+	if (.@n != 1) { callsub S_WPreviewErr, "ah_listing_unavailable", "That listing is gone."; return; }
+	if (.@acc[0] == getcharid(3)) { callsub S_WPreviewErr, "ah_own_listing", "That is your own listing. Cancel it under Mine."; return; }
+	if (.@qty < 1 || .@qty > .@amt[0]) { callsub S_WPreviewErr, "ah_invalid_quantity", "Invalid quantity."; return; }
+	@ah_cur_code$ = .@cur$[0];
+	callsub S_CurResolve;
+	if (!@ah_cur_ok) { callsub S_WPreviewErr, "ah_currency_unavailable", "That listing's currency is unavailable."; return; }
+	if (.@qty > @ah_cur_max_total / .@price[0]) { callsub S_WPreviewErr, "ah_invalid_preview", "That total is too large for " + @ah_cur_label$ + "."; return; }
+	.@total = .@qty * .@price[0];
+	.@tax = .@total * @ah_cur_tax / 100;
+	callsub S_CurBalance;
+	@ah_cat_type = .@mtype[0];
+	@ah_cat_loc = .@mloc[0];
+	callsub S_CategoryOf;
+	friheim_ah_send "BEGIN\tpreview\tBuy preview: tax is paid by the seller.";
+	if (@ah_cur_bal < .@total)
+		friheim_ah_send "ERR\tah_insufficient_balance\tYou need " + .@total + " " + @ah_cur_label$ + " (you have " + @ah_cur_bal + ").";
+	else if (!checkweight(.@item[0], .@qty))
+		friheim_ah_send "ERR\tah_cannot_carry\tYou cannot carry that.";
+	friheim_ah_send "META\ttotal=" + .@total + "\ttax=" + .@tax + "\tproceeds=" + (.@total - .@tax) + "\ttax_percent=" + @ah_cur_tax + "\tduration_days=7\texpires_at=" + .@mexp[0] + "\tbalance=" + @ah_cur_bal;
+	friheim_ah_send "ROW\tpreview\t" + .@id + "\t" + .@item[0] + "\t" + getitemname(.@item[0]) + "\t" + .@qty + "\t" + .@price[0] + "\t" + .@total + "\t" + .@ref[0] + "\t" + .@cur$[0] + "\t" + @ah_cur_item + "\t" + @ah_cat$ + "\t" + .@mtype[0] + "\t" + .@msub[0] + "\t" + .@mslots[0] + "\t" + .@mlvmin[0] + "\t" + .@mlvmax[0] + "\t" + .@mexp[0] + "\t" + .@mcreated[0] + "\t" + .@mc1[0] + "\t" + .@mc2[0] + "\t" + .@mc3[0] + "\t" + .@mc4[0] + "\t" + .@mgrade[0];
 	friheim_ah_send "END";
 	return;
 
@@ -1063,12 +1615,12 @@ S_WBuy:
 	.@id = getarg(0);
 	.@qty = getarg(1);
 	.@n = query_sql("SELECT `account_id`,`seller_name`,`item_id`,`amount`,`price`,`refine`,`card1`,`card2`,`card3`,`card4`,`currency_code` FROM `friheim_ah_listing` WHERE `id`=" + .@id + " AND `status`='active'", .@acc, .@seller$, .@item, .@amt, .@price, .@ref, .@c1, .@c2, .@c3, .@c4, .@cur$);
-	if (.@n != 1) { callsub S_WBrowse, "That listing is gone."; return; }
-	if (.@acc[0] == getcharid(3)) { callsub S_WBrowse, "That is your own listing. Cancel it under Mine."; return; }
-	if (.@qty < 1 || .@qty > .@amt[0]) { callsub S_WBrowse, "Invalid quantity."; return; }
+	if (.@n != 1) { @ahw_err$ = "ah_listing_unavailable	That listing is gone."; callsub S_WBrowse, "That listing is gone."; return; }
+	if (.@acc[0] == getcharid(3)) { @ahw_err$ = "ah_own_listing	That is your own listing. Cancel it under Mine."; callsub S_WBrowse, "That is your own listing. Cancel it under Mine."; return; }
+	if (.@qty < 1 || .@qty > .@amt[0]) { @ahw_err$ = "ah_invalid_quantity	Invalid quantity."; callsub S_WBrowse, "Invalid quantity."; return; }
 	@ah_cur_code$ = .@cur$[0];
 	callsub S_CurResolve;
-	if (!@ah_cur_ok) { callsub S_WBrowse, "That listing's currency is unavailable."; return; }
+	if (!@ah_cur_ok) { @ahw_err$ = "ah_currency_unavailable	That listing's currency is unavailable."; callsub S_WBrowse, "That listing's currency is unavailable."; return; }
 	if (.@qty > @ah_cur_max_total / .@price[0]) { callsub S_WBrowse, "That total is too large for " + @ah_cur_label$ + "."; return; }
 	.@total = .@qty * .@price[0];
 	callsub S_CurBalance;
@@ -1076,12 +1628,12 @@ S_WBuy:
 	if (!checkweight(.@item[0], .@qty)) { callsub S_WBrowse, "You cannot carry that."; return; }
 	query_sql "UPDATE `friheim_ah_listing` SET `amount`=`amount`-" + .@qty + " WHERE `id`=" + .@id + " AND `status`='active' AND `amount`>=" + .@qty;
 	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
-	if (.@rows[0] != 1) { callsub S_WBrowse, "That listing just sold out."; return; }
+	if (.@rows[0] != 1) { @ahw_err$ = "ah_listing_unavailable	That listing just sold out."; callsub S_WBrowse, "That listing just sold out."; return; }
 	@ah_cur_total = .@total;
 	callsub S_CurDebit;
 	if (!@ah_cur_ok) {
 		query_sql "UPDATE `friheim_ah_listing` SET `amount`=`amount`+" + .@qty + " WHERE `id`=" + .@id;
-		callsub S_WBrowse, "Payment failed; nothing was charged.";
+		@ahw_err$ = "ah_payment_failed	Payment failed; nothing was charged."; callsub S_WBrowse, "Payment failed; nothing was charged.";
 		return;
 	}
 	.@n2 = query_sql("SELECT `identify`,`attribute`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`amount` FROM `friheim_ah_listing` WHERE `id`=" + .@id, .@ident, .@attr, .@grade, .@o1, .@o1v, .@o1p, .@o2, .@o2v, .@o2p, .@o3, .@o3v, .@o3p, .@o4, .@o4v, .@o4p, .@o5, .@o5v, .@o5p, .@left);
@@ -1106,10 +1658,10 @@ S_WList:
 	.@price = getarg(2);
 	@ah_cur_code$ = getarg(3);
 	callsub S_CurResolve;
-	if (!@ah_cur_ok || !@ah_cur_enabled) { callsub S_WSell, "Unknown or disabled currency."; return; }
+	if (!@ah_cur_ok || !@ah_cur_enabled) { @ahw_err$ = "ah_invalid_currency	Unknown or disabled currency."; callsub S_WSell, "Unknown or disabled currency."; return; }
 	.@acc = getcharid(3);
 	.@n = query_sql("SELECT COUNT(*) FROM `friheim_ah_listing` WHERE `account_id`=" + .@acc + " AND `status`='active'", .@cnt);
-	if (.@cnt[0] >= 20) { callsub S_WSell, "Your storefront is full (20 listings)."; return; }
+	if (.@cnt[0] >= 20) { @ahw_err$ = "ah_storefront_full	Your storefront is full (20 listings)."; callsub S_WSell, "Your storefront is full (20 listings)."; return; }
 	if (.@price < 1 || .@price > @ah_cur_max_price || .@qty < 1 || .@qty > @ah_cur_max_total / .@price) { callsub S_WSell, "Price must be 1 to " + callfunc("F_InsertComma", @ah_cur_max_price) + " " + @ah_cur_label$ + " and fit the currency cap."; return; }
 	getinventorylist;
 	.@found = -1;
@@ -1119,16 +1671,18 @@ S_WList:
 			break;
 		}
 	}
-	if (.@found < 0) { callsub S_WSell, "That item is no longer available."; return; }
+	if (.@found < 0) { @ahw_err$ = "ah_item_unavailable	That item is no longer available."; callsub S_WSell, "That item is no longer available."; return; }
 	.@j = .@found;
-	if (.@qty < 1 || .@qty > @inventorylist_amount[.@j]) { callsub S_WSell, "Invalid quantity."; return; }
+	if (.@qty < 1 || .@qty > @inventorylist_amount[.@j]) { @ahw_err$ = "ah_invalid_quantity	Invalid quantity."; callsub S_WSell, "Invalid quantity."; return; }
 	.@item = @inventorylist_id[.@j];
 	@ah_check_item = .@item;
 	callsub S_CurCosmeticCheck;
 	if (!@ah_cur_ok) { callsub S_WSell, "Cosmetic Credits can only price costume items (no stats, no slots). Real money never buys power here."; return; }
 	callsub S_CurResolve;
+	@ah_meta_item = .@item;
+	callsub S_MetaSet;
 	.@now = gettimetick(2);
-	query_sql "INSERT INTO `friheim_ah_listing` (`account_id`,`char_id`,`seller_name`,`item_id`,`amount`,`price`,`currency_code`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`status`,`created_at`,`expires_at`) VALUES (" + .@acc + "," + getcharid(0) + ",'" + escape_sql(strcharinfo(0)) + "'," + .@item + "," + .@qty + "," + .@price + ",'" + escape_sql(@ah_cur_code$) + "'," + @inventorylist_refine[.@j] + "," + @inventorylist_identify[.@j] + "," + @inventorylist_attribute[.@j] + "," + @inventorylist_card1[.@j] + "," + @inventorylist_card2[.@j] + "," + @inventorylist_card3[.@j] + "," + @inventorylist_card4[.@j] + "," + @inventorylist_enchantgrade[.@j] + "," + @inventorylist_option_id1[.@j] + "," + @inventorylist_option_value1[.@j] + "," + @inventorylist_option_parameter1[.@j] + "," + @inventorylist_option_id2[.@j] + "," + @inventorylist_option_value2[.@j] + "," + @inventorylist_option_parameter2[.@j] + "," + @inventorylist_option_id3[.@j] + "," + @inventorylist_option_value3[.@j] + "," + @inventorylist_option_parameter3[.@j] + "," + @inventorylist_option_id4[.@j] + "," + @inventorylist_option_value4[.@j] + "," + @inventorylist_option_parameter4[.@j] + "," + @inventorylist_option_id5[.@j] + "," + @inventorylist_option_value5[.@j] + "," + @inventorylist_option_parameter5[.@j] + ",'pending'," + .@now + "," + (.@now + 604800) + ")";
+	query_sql "INSERT INTO `friheim_ah_listing` (`account_id`,`char_id`,`seller_name`,`item_id`,`amount`,`price`,`currency_code`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`status`,`created_at`,`expires_at`) VALUES (" + .@acc + "," + getcharid(0) + ",'" + escape_sql(strcharinfo(0)) + "'," + .@item + "," + .@qty + "," + .@price + ",'" + escape_sql(@ah_cur_code$) + "'," + @inventorylist_refine[.@j] + "," + @inventorylist_identify[.@j] + "," + @inventorylist_attribute[.@j] + "," + @inventorylist_card1[.@j] + "," + @inventorylist_card2[.@j] + "," + @inventorylist_card3[.@j] + "," + @inventorylist_card4[.@j] + "," + @inventorylist_enchantgrade[.@j] + "," + @inventorylist_option_id1[.@j] + "," + @inventorylist_option_value1[.@j] + "," + @inventorylist_option_parameter1[.@j] + "," + @inventorylist_option_id2[.@j] + "," + @inventorylist_option_value2[.@j] + "," + @inventorylist_option_parameter2[.@j] + "," + @inventorylist_option_id3[.@j] + "," + @inventorylist_option_value3[.@j] + "," + @inventorylist_option_parameter3[.@j] + "," + @inventorylist_option_id4[.@j] + "," + @inventorylist_option_value4[.@j] + "," + @inventorylist_option_parameter4[.@j] + "," + @inventorylist_option_id5[.@j] + "," + @inventorylist_option_value5[.@j] + "," + @inventorylist_option_parameter5[.@j] + "," + @ah_meta_type + "," + @ah_meta_subtype + "," + @ah_meta_loc + "," + @ah_meta_slots + "," + @ah_meta_lvmin + "," + @ah_meta_lvmax + ",'pending'," + .@now + "," + (.@now + 604800) + ")";
 	.@rc = query_sql("SELECT LAST_INSERT_ID()", .@newid);
 	delitemidx @inventorylist_idx[.@j], .@qty;
 	query_sql "UPDATE `friheim_ah_listing` SET `status`='active' WHERE `id`=" + .@newid[0] + " AND `status`='pending'";
@@ -1141,10 +1695,10 @@ S_WOrderCreate:
 	.@price = getarg(2);
 	@ah_cur_code$ = getarg(3);
 	callsub S_CurResolve;
-	if (!@ah_cur_ok || !@ah_cur_enabled) { callsub S_WOrders, "Unknown or disabled currency."; return; }
+	if (!@ah_cur_ok || !@ah_cur_enabled) { @ahw_err$ = "ah_invalid_currency	Unknown or disabled currency."; callsub S_WOrders, "Unknown or disabled currency."; return; }
 	.@acc = getcharid(3);
 	.@n = query_sql("SELECT COUNT(*) FROM `friheim_ah_order` WHERE `account_id`=" + .@acc + " AND `status`='active'", .@cnt);
-	if (.@cnt[0] >= 20) { callsub S_WOrders, "You already have 20 buy orders."; return; }
+	if (.@cnt[0] >= 20) { @ahw_err$ = "ah_order_limit	You already have 20 buy orders."; callsub S_WOrders, "You already have 20 buy orders."; return; }
 	.@type = getiteminfo(.@item, ITEMINFO_TYPE);
 	if (.@item < 1 || getitemname(.@item) == "null" || (.@type != 0 && .@type != 2 && .@type != 3 && .@type != 6 && .@type != 10 && .@type != 11)) {
 		callsub S_WOrders, "That item cannot have a buy order (plain stackable items only).";
@@ -1161,14 +1715,16 @@ S_WOrderCreate:
 	.@escrow = .@qty * .@price;
 	callsub S_CurBalance;
 	if (@ah_cur_bal < .@escrow) { callsub S_WOrders, "Escrow needs " + callfunc("F_InsertComma", .@escrow) + " " + @ah_cur_label$ + " (you have " + callfunc("F_InsertComma", @ah_cur_bal) + ")."; return; }
+	@ah_meta_item = .@item;
+	callsub S_MetaSet;
 	.@now = gettimetick(2);
-	query_sql "INSERT INTO `friheim_ah_order` (`account_id`,`char_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code`,`status`,`created_at`,`expires_at`) VALUES (" + .@acc + "," + getcharid(0) + ",'" + escape_sql(strcharinfo(0)) + "'," + .@item + "," + .@qty + "," + .@price + ",'" + escape_sql(@ah_cur_code$) + "','pending'," + .@now + "," + (.@now + 604800) + ")";
+	query_sql "INSERT INTO `friheim_ah_order` (`account_id`,`char_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`status`,`created_at`,`expires_at`) VALUES (" + .@acc + "," + getcharid(0) + ",'" + escape_sql(strcharinfo(0)) + "'," + .@item + "," + .@qty + "," + .@price + ",'" + escape_sql(@ah_cur_code$) + "'," + @ah_meta_type + "," + @ah_meta_subtype + "," + @ah_meta_loc + "," + @ah_meta_slots + "," + @ah_meta_lvmin + "," + @ah_meta_lvmax + ",'pending'," + .@now + "," + (.@now + 604800) + ")";
 	.@rc = query_sql("SELECT LAST_INSERT_ID()", .@newid);
 	@ah_cur_total = .@escrow;
 	callsub S_CurDebit;
 	if (!@ah_cur_ok) {
 		query_sql "DELETE FROM `friheim_ah_order` WHERE `id`=" + .@newid[0] + " AND `status`='pending'";
-		callsub S_WOrders, "Payment failed; nothing was escrowed.";
+		@ahw_err$ = "ah_payment_failed	Payment failed; nothing was escrowed."; callsub S_WOrders, "Payment failed; nothing was escrowed.";
 		return;
 	}
 	query_sql "UPDATE `friheim_ah_order` SET `status`='active' WHERE `id`=" + .@newid[0] + " AND `status`='pending'";
@@ -1179,19 +1735,19 @@ S_WOrderSell:
 	.@id = getarg(0);
 	.@qty = getarg(1);
 	.@n = query_sql("SELECT `account_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code` FROM `friheim_ah_order` WHERE `id`=" + .@id + " AND `status`='active'", .@acc, .@buyer$, .@item, .@amt, .@price, .@cur$);
-	if (.@n != 1) { callsub S_WOrders, "That buy order is gone."; return; }
-	if (.@acc[0] == getcharid(3)) { callsub S_WOrders, "That is your own buy order."; return; }
-	if (.@qty < 1 || .@qty > .@amt[0] || countitem(.@item[0]) < .@qty) { callsub S_WOrders, "Invalid quantity."; return; }
+	if (.@n != 1) { @ahw_err$ = "ah_order_unavailable	That buy order is gone."; callsub S_WOrders, "That buy order is gone."; return; }
+	if (.@acc[0] == getcharid(3)) { @ahw_err$ = "ah_own_order	That is your own buy order."; callsub S_WOrders, "That is your own buy order."; return; }
+	if (.@qty < 1 || .@qty > .@amt[0] || countitem(.@item[0]) < .@qty) { @ahw_err$ = "ah_invalid_quantity	Invalid quantity."; callsub S_WOrders, "Invalid quantity."; return; }
 	@ah_cur_code$ = .@cur$[0];
 	callsub S_CurResolve;
-	if (!@ah_cur_ok) { callsub S_WOrders, "That order's currency is unavailable."; return; }
+	if (!@ah_cur_ok) { @ahw_err$ = "ah_currency_unavailable	That order's currency is unavailable."; callsub S_WOrders, "That order's currency is unavailable."; return; }
 	.@total = .@qty * .@price[0];
 	query_sql "UPDATE `friheim_ah_order` SET `amount`=`amount`-" + .@qty + " WHERE `id`=" + .@id + " AND `status`='active' AND `amount`>=" + .@qty;
 	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
 	if (.@rows[0] != 1 || countitem(.@item[0]) < .@qty) {
 		if (.@rows[0] == 1)
 			query_sql "UPDATE `friheim_ah_order` SET `amount`=`amount`+" + .@qty + " WHERE `id`=" + .@id;
-		callsub S_WOrders, "That buy order just filled.";
+		@ahw_err$ = "ah_order_unavailable	That buy order just filled."; callsub S_WOrders, "That buy order just filled.";
 		return;
 	}
 	delitem .@item[0], .@qty;
@@ -1216,7 +1772,7 @@ S_WOrderCancel:
 	.@id = getarg(0);
 	query_sql "UPDATE `friheim_ah_order` SET `status`='cancelled' WHERE `id`=" + .@id + " AND `account_id`=" + getcharid(3) + " AND `status`='active'";
 	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
-	if (.@rows[0] != 1) { callsub S_WOrders, "That buy order is gone."; return; }
+	if (.@rows[0] != 1) { @ahw_err$ = "ah_order_unavailable	That buy order is gone."; callsub S_WOrders, "That buy order is gone."; return; }
 	// Read amount/price after the transition: the row is frozen now, so a
 	// concurrent fill cannot make the escrow refund overpay.
 	.@n = query_sql("SELECT `amount`,`price`,`currency_code` FROM `friheim_ah_order` WHERE `id`=" + .@id, .@amt, .@price, .@cur$);
@@ -1236,7 +1792,7 @@ S_WCancel:
 	.@id = getarg(0);
 	query_sql "UPDATE `friheim_ah_listing` SET `status`='cancelled' WHERE `id`=" + .@id + " AND `account_id`=" + getcharid(3) + " AND `status`='active'";
 	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
-	if (.@rows[0] != 1) { callsub S_WMine, "That listing is gone."; return; }
+	if (.@rows[0] != 1) { @ahw_err$ = "ah_listing_unavailable	That listing is gone."; callsub S_WMine, "That listing is gone."; return; }
 	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`item_id`,`amount`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`note`,`created_at`) SELECT `account_id`,'item',`item_id`,`amount`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,'Listing cancelled'," + gettimetick(2) + " FROM `friheim_ah_listing` WHERE `id`=" + .@id + " AND `status`='cancelled' AND `amount`>0";
 	query_sql "UPDATE `friheim_ah_listing` SET `amount`=0 WHERE `id`=" + .@id;
 	callsub S_WMine, "Listing cancelled. Items are under Claims.";
@@ -1262,9 +1818,10 @@ S_WClaim:
 		callsub S_ClaimCollectOne;
 		if (@ah_claim_done) .@claimed++;
 	}
-	if (.@claimed == 0)
+	if (.@claimed == 0) {
+		@ahw_err$ = "ah_claim_unavailable	Nothing claimed. Check weight and zeny room.";
 		callsub S_WClaims, "Nothing claimed. Check weight and zeny room.";
-	else
+	} else
 		callsub S_WClaims, "Claimed " + .@claimed + " entr" + (.@claimed == 1 ? "y." : "ies.");
 	return;
 

@@ -28,3 +28,14 @@ ALTER TABLE `friheim_ah_claim` ADD COLUMN IF NOT EXISTS `currency_code` VARCHAR(
 ALTER TABLE `friheim_ah_history` ADD COLUMN IF NOT EXISTS `currency_code` VARCHAR(32) NOT NULL DEFAULT 'zeny';
 
 INSERT IGNORE INTO `friheim_ah_currency` (`code`,`kind`,`item_id`,`label`,`enabled`,`tax_percent`,`max_price`,`max_total`,`sort_order`) VALUES ('zeny','zeny',0,'Zeny',1,5,500000000,2000000000,10),('blacksmith_blessing','item',6635,'',1,5,10000,30000,20),('mora_coin','item',6380,'',1,5,100000,30000,30),('manuk_coin','item',6080,'',1,5,100000,30000,31),('splendide_coin','item',6081,'',1,5,100000,30000,32),('eden_merit_badge','item',6495,'',1,5,100000,30000,33),('kvm_badge','item',6376,'',1,5,100000,30000,34),('war_badge','item',7773,'',1,5,100000,30000,35),('geffen_magic_coin','item',6671,'',1,5,100000,30000,36),('gray_shard','item',6672,'',1,5,100000,30000,37),('temporal_crystal','item',6607,'',1,5,100000,30000,38),('bloody_coin','item',7642,'',1,5,100000,30000,39),('earned_credit','earned_credit',0,'Earned Credits',1,5,1000000,1000000,90),('cosmetic_credit','cosmetic_credit',0,'Cosmetic Credits',1,0,1000000,1000000,95);
+
+-- Full-screen search metadata (2026-12-27): denormalised item
+-- type/subtype/locations/slots/equip level on listing/order
+-- rows, set by the script at creation and backfilled on init
+-- for older rows (item_type -1 = not backfilled yet). Additive
+-- and blue/green safe: the old generation selects explicit
+-- columns and ignores these.
+ALTER TABLE `friheim_ah_listing` ADD COLUMN IF NOT EXISTS `item_type` SMALLINT NOT NULL DEFAULT -1, ADD COLUMN IF NOT EXISTS `item_subtype` SMALLINT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `locations` INT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `slots` TINYINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `equip_level_min` SMALLINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `equip_level_max` SMALLINT UNSIGNED NOT NULL DEFAULT 0;
+ALTER TABLE `friheim_ah_order` ADD COLUMN IF NOT EXISTS `item_type` SMALLINT NOT NULL DEFAULT -1, ADD COLUMN IF NOT EXISTS `item_subtype` SMALLINT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `locations` INT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `slots` TINYINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `equip_level_min` SMALLINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `equip_level_max` SMALLINT UNSIGNED NOT NULL DEFAULT 0;
+ALTER TABLE `friheim_ah_listing` ADD INDEX IF NOT EXISTS `idx_ah_listing_search` (`status`,`currency_code`,`price`,`id`), ADD INDEX IF NOT EXISTS `idx_ah_listing_category` (`status`,`item_type`,`price`,`id`);
+ALTER TABLE `friheim_ah_order` ADD INDEX IF NOT EXISTS `idx_ah_order_search` (`status`,`currency_code`,`price`,`id`), ADD INDEX IF NOT EXISTS `idx_ah_order_category` (`status`,`item_type`,`price`,`id`);
