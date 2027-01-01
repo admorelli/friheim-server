@@ -1,0 +1,169 @@
+//===== Friheim Script ======================================
+//= Weekly Events Board (Friheim growth, 2027-01-01)
+//===== Description: =========================================
+//= Own English calendar board in Prontera and Eden Group
+//= HQ. Every week (same epoch week as the Friheim
+//= Boosters claim, so everything resets together on
+//= Thursday 00:00 UTC) the rotation offers:
+//=   - one Easy / Medium / Hard MVP bounty
+//=   - one weekly hunting target (100 kills)
+//= Rewards are deliberately boring: modest zeny plus
+//= account-bound consumables. No equipment, no cards, no
+//= permanent power, nothing tradable. One claim per tier
+//= per account per week (#fw_claimed bitmask); progress
+//= uses stock quest hunting targets (99021-99036 in
+//= db/import/quest_db.yml). The board also reports the
+//= free weekly booster status instead of duplicating
+//= the claim, which stays at the Friheim Boosters NPC.
+//============================================================
+
+prontera,142,187,4	script	Weekly Events Board#weekly_prt	4_BOARD3,{
+	callsub S_Rollover;
+	.@week = gettimetick(2) / 604800;
+	mes "[Weekly Events]";
+	mes "This week's calendar (resets Thursday";
+	mes "00:00 UTC, together with the free";
+	mes "weekly boosters):";
+	mes "^00AA00Easy MVP:^000000 " + callsub(S_Name, 0, .@week);
+	mes "^FF8800Medium MVP:^000000 " + callsub(S_Name, 1, .@week);
+	mes "^FF0000Hard MVP:^000000 " + callsub(S_Name, 2, .@week);
+	mes "^0055FFHunting:^000000 100x " + callsub(S_Name, 3, .@week);
+	next;
+	switch (select("Easy MVP bounty:Medium MVP bounty:Hard MVP bounty:Weekly hunting:Weekly boosters status:Next week preview:Close")) {
+	case 1: callsub S_Bounty, 0; break;
+	case 2: callsub S_Bounty, 1; break;
+	case 3: callsub S_Bounty, 2; break;
+	case 4: callsub S_Bounty, 3; break;
+	case 5:
+		mes "[Weekly Events]";
+		if (#friheim_booster_week == .@week) {
+			mes "Boosters already claimed this week.";
+			mes "They reset with this board on";
+			mes "Thursday 00:00 UTC.";
+		} else {
+			mes "Your free weekly boosters are ready:";
+			mes "4 Battle Manuals + 2 Bubble Gums,";
+			mes "account-bound, never sold.";
+			mes "Claim them at the Friheim Boosters";
+			mes "NPC in Prontera (150,181) or Izlude.";
+		}
+		close;
+	case 6:
+		mes "[Weekly Events]";
+		mes "Next week:";
+		mes "Easy: " + callsub(S_Name, 0, .@week + 1);
+		mes "Medium: " + callsub(S_Name, 1, .@week + 1);
+		mes "Hard: " + callsub(S_Name, 2, .@week + 1);
+		mes "Hunting: 100x " + callsub(S_Name, 3, .@week + 1);
+		close;
+	default:
+		close;
+	}
+	end;
+
+// Tier: 0 easy, 1 medium, 2 hard, 3 hunting. Rotation of 4.
+S_Name:
+	.@tier = getarg(0);
+	.@idx = getarg(1) % 4;
+	if (.@tier == 0) {
+		setarray .@names$[0], "Orc Hero (Lv50)", "Maya (Lv55)", "Eddga (Lv65)", "Osiris (Lv68)";
+	} else if (.@tier == 1) {
+		setarray .@names$[0], "Dracula (Lv75)", "Doppelganger (Lv77)", "Moonlight Flower (Lv79)", "Baphomet (Lv81)";
+	} else if (.@tier == 2) {
+		setarray .@names$[0], "Samurai Specter (Lv100)", "Turtle General (Lv110)", "Atroce (Lv113)", "Gloom Under Night (Lv139)";
+	} else {
+		setarray .@names$[0], "Andre", "Mantis", "Golem", "Orc Warrior";
+	}
+	return .@names$[.@idx];
+
+S_QuestId:
+	// 99021-99024 easy, 99025-99028 medium,
+	// 99029-99032 hard, 99033-99036 hunting.
+	return 99021 + (getarg(0) * 4) + (getarg(1) % 4);
+
+S_MinLevel:
+	setarray .@min[0], 40, 65, 90, 30;
+	return .@min[getarg(0)];
+
+S_Rollover:
+	.@week = gettimetick(2) / 604800;
+	if (#fw_week != .@week) {
+		#fw_week = .@week;
+		#fw_claimed = 0;
+		for (.@q = 99021; .@q <= 99036; .@q++) {
+			if (isbegin_quest(.@q) == 1)
+				erasequest .@q;
+		}
+	}
+	return;
+
+S_Bounty:
+	.@tier = getarg(0);
+	.@week = gettimetick(2) / 604800;
+	.@quest = callsub(S_QuestId, .@tier, .@week);
+	.@bit = 1 << .@tier;
+	mes "[Weekly Events]";
+	mes "Target: " + callsub(S_Name, .@tier, .@week);
+	if (.@tier == 3)
+		mes "Kill 100 of them this week.";
+	else
+		mes "Defeat this MVP once this week.";
+	mes "Minimum Base Level: " + callsub(S_MinLevel, .@tier);
+	mes "Reward: modest zeny + account-bound";
+	mes "consumables. Once per account/week.";
+	next;
+	if (#fw_claimed & .@bit) {
+		mes "[Weekly Events]";
+		mes "Already claimed this week for your";
+		mes "account. Come back after the reset.";
+		close;
+	}
+	if (BaseLevel < callsub(S_MinLevel, .@tier)) {
+		mes "[Weekly Events]";
+		mes "You are Base Level " + BaseLevel + ".";
+		mes "Grow a little first - the bounty";
+		mes "will still be here next week.";
+		close;
+	}
+	if (isbegin_quest(.@quest) == 0) {
+		if (select("Accept this bounty:Not now") == 2)
+			close;
+		setquest .@quest;
+		mes "[Weekly Events]";
+		mes "Bounty accepted. Check your quest";
+		mes "log, and bring friends - see the";
+		mes "Adventurer Agency and #party.";
+		close;
+	}
+	if (checkquest(.@quest, HUNTING) != 2) {
+		mes "[Weekly Events]";
+		mes "Still in progress. The quest log";
+		mes "shows your kill count.";
+		close;
+	}
+	// Claim: mark first so a disconnect cannot double-claim.
+	#fw_claimed = #fw_claimed | .@bit;
+	completequest .@quest;
+	if (.@tier == 0) {
+		Zeny = Zeny + 5000;
+		if (checkweight(504,10)) getitembound 504,10,BOUND_ACCOUNT;
+	} else if (.@tier == 1) {
+		Zeny = Zeny + 15000;
+		if (checkweight(504,20)) getitembound 504,20,BOUND_ACCOUNT;
+		if (checkweight(505,10)) getitembound 505,10,BOUND_ACCOUNT;
+	} else if (.@tier == 2) {
+		Zeny = Zeny + 30000;
+		if (checkweight(504,30)) getitembound 504,30,BOUND_ACCOUNT;
+		if (checkweight(505,20)) getitembound 505,20,BOUND_ACCOUNT;
+		if (checkweight(602,5)) getitembound 602,5,BOUND_ACCOUNT;
+	} else {
+		Zeny = Zeny + 10000;
+		if (checkweight(503,20)) getitembound 503,20,BOUND_ACCOUNT;
+		if (checkweight(601,10)) getitembound 601,10,BOUND_ACCOUNT;
+	}
+	mes "[Weekly Events]";
+	mes "Bounty complete. Reward delivered.";
+	mes "See you after Thursday's reset.";
+	close;
+}
+moc_para01,34,24,4	duplicate(Weekly Events Board#weekly_prt)	Weekly Events Board#weekly_eden	4_BOARD3

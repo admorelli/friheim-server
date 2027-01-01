@@ -1,0 +1,88 @@
+# Friheim weekly events quest log entries (growth/weekly-events).
+# Friheim quest id allocation: 99001-99009 onboarding,
+# 99011-99019 chapter 1, 99021-99036 weekly events.
+Header:
+  Type: QUEST_DB
+  Version: 3
+
+Body:
+  - Id: 99021
+    Title: "[Weekly] Easy MVP: Orc Hero"
+    Targets:
+      - Mob: ORK_HERO
+        Count: 1
+  - Id: 99022
+    Title: "[Weekly] Easy MVP: Maya"
+    Targets:
+      - Mob: MAYA
+        Count: 1
+  - Id: 99023
+    Title: "[Weekly] Easy MVP: Eddga"
+    Targets:
+      - Mob: EDDGA
+        Count: 1
+  - Id: 99024
+    Title: "[Weekly] Easy MVP: Osiris"
+    Targets:
+      - Mob: OSIRIS
+        Count: 1
+  - Id: 99025
+    Title: "[Weekly] Medium MVP: Dracula"
+    Targets:
+      - Mob: DRACULA
+        Count: 1
+  - Id: 99026
+    Title: "[Weekly] Medium MVP: Doppelganger"
+    Targets:
+      - Mob: DOPPELGANGER
+        Count: 1
+  - Id: 99027
+    Title: "[Weekly] Medium MVP: Moonlight Flower"
+    Targets:
+      - Mob: MOONLIGHT
+        Count: 1
+  - Id: 99028
+    Title: "[Weekly] Medium MVP: Baphomet"
+    Targets:
+      - Mob: BAPHOMET
+        Count: 1
+  - Id: 99029
+    Title: "[Weekly] Hard MVP: Samurai Specter"
+    Targets:
+      - Mob: INCANTATION_SAMURAI
+        Count: 1
+  - Id: 99030
+    Title: "[Weekly] Hard MVP: Turtle General"
+    Targets:
+      - Mob: TURTLE_GENERAL
+        Count: 1
+  - Id: 99031
+    Title: "[Weekly] Hard MVP: Atroce"
+    Targets:
+      - Mob: ATROCE
+        Count: 1
+  - Id: 99032
+    Title: "[Weekly] Hard MVP: Gloom Under Night"
+    Targets:
+      - Mob: GLOOMUNDERNIGHT
+        Count: 1
+  - Id: 99033
+    Title: "[Weekly] Hunting: Andre x100"
+    Targets:
+      - Mob: ANDRE
+        Count: 100
+  - Id: 99034
+    Title: "[Weekly] Hunting: Mantis x100"
+    Targets:
+      - Mob: MANTIS
+        Count: 100
+  - Id: 99035
+    Title: "[Weekly] Hunting: Golem x100"
+    Targets:
+      - Mob: GOLEM
+        Count: 100
+  - Id: 99036
+    Title: "[Weekly] Hunting: Orc Warrior x100"
+    Targets:
+      - Mob: ORK_WARRIOR
+        Count: 100
