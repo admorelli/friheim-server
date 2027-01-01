@@ -1,0 +1,13 @@
+# Friheim onboarding quest log entries (growth/onboarding-guide).
+# Friheim quest id allocation (avoid collisions between growth
+# branches when they merge): 99001-99009 onboarding,
+# 99011-99019 chapter 1, 99021-99029 weekly events.
+Header:
+  Type: QUEST_DB
+  Version: 3
+
+Body:
+  - Id: 99001
+    Title: "[Friheim Guide] Your first job"
+  - Id: 99002
+    Title: "[Friheim Guide] Report to Eden Group"

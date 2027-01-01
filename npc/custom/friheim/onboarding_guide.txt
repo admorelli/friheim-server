@@ -1,0 +1,185 @@
+//===== Friheim Script ======================================
+//= Onboarding Guide (Friheim growth, 2027-01-01)
+//===== Description: =========================================
+//= Own English guide NPC in Prontera, Izlude and the Eden
+//= Group HQ. Short account-wide path for a new player:
+//=   step 1: reach your first job (any first job counts)
+//=   step 2: report to the guide inside Eden Group HQ
+//= One starter kit per account: account-bound consumables
+//= only (potions and wings). No equipment, no permanent
+//= power, nothing tradable, nothing sold. Progress lives in
+//= account variables (#friheim_guide_step), so a second
+//= character never has to redo or can re-claim the kit.
+//= Quest log entries 99001-99002 (db/import/quest_db.yml;
+//= Friheim quest id block 99001-99009 is onboarding).
+//============================================================
+
+prontera,152,187,4	script	Friheim Guide#guide_prt	4_F_KAFRA2,{
+	mes "[Friheim Guide]";
+	if (#friheim_guide_step == 0) {
+		mes "Welcome to Friheim, " + strcharinfo(0) + ".";
+		mes "Rate is never sold here: everyone plays";
+		mes "the same server. I will point you from";
+		mes "level 1 to your first job and Eden Group.";
+	} else if (#friheim_guide_step == 1) {
+		mes "Your first goal: become a first job.";
+		mes "Train to Job Level 10 as a Novice, then";
+		mes "use the Friheim Job Changer near me in";
+		mes "Prontera or Izlude (or the official job";
+		mes "quests, if you prefer the classic way).";
+	} else if (#friheim_guide_step == 2) {
+		mes "First job done. Next stop: Eden Group HQ.";
+		mes "Eden gives level-banded gear quests and";
+		mes "is the social hub of every realm.";
+	} else {
+		mes "You finished the guide. Eden quests, the";
+		mes "Warper and the Auction House are yours.";
+		mes "Good hunting, " + strcharinfo(0) + ".";
+	}
+	next;
+	switch (select(
+		(#friheim_guide_step == 0 ? "Start the guide:" : "Continue the guide:") +
+		"Claim the starter kit:Where do I go?:About Friheim:Close"
+	)) {
+	case 1:
+		callsub S_Progress;
+		break;
+	case 2:
+		callsub S_Kit;
+		break;
+	case 3:
+		mes "[Friheim Guide]";
+		mes "^0055FFProntera / Izlude^000000: Job Changer,";
+		mes "Warper, Healer, Auction House, Boosters.";
+		mes "^0055FFEden Group HQ^000000 (moc_para01): gear";
+		mes "quests by level band, Job Changer, boards.";
+		mes "@go takes you to cities for free.";
+		mes "The Warper opens fields and dungeons as";
+		mes "you level or visit them.";
+		next;
+		mes "[Friheim Guide]";
+		mes "Chat: #global, #support and #trade";
+		mes "(@channel join #support).";
+		mes "Weekly boosters are free for every";
+		mes "account at the Friheim Boosters NPC.";
+		close;
+	case 4:
+		mes "[Friheim Guide]";
+		mes "Friheim is free and never pay-to-win.";
+		mes "Credits are earned through gameplay;";
+		mes "real money only ever buys cosmetics.";
+		mes "One Auction House storefront per";
+		mes "account replaces alt vending.";
+		close;
+	default:
+		close;
+	}
+	end;
+
+S_Progress:
+	if (#friheim_guide_step == 0) {
+		#friheim_guide_step = 1;
+		if (isbegin_quest(99001) == 0)
+			setquest 99001;
+		mes "[Friheim Guide]";
+		mes "Guide started. First: Job Level 10,";
+		mes "then change to your first job.";
+		mes "Claim your starter kit from me too -";
+		mes "it is once per account, bound to it.";
+		close;
+	}
+	if (#friheim_guide_step == 1) {
+		if (Class == Job_Novice || Class == Job_Baby) {
+			mes "[Friheim Guide]";
+			mes "You are still a Novice (Job Level " + JobLevel + "/10).";
+			mes "Fields around Prontera and Izlude are";
+			mes "kind to beginners. Come back with a";
+			mes "first job and I will send you to Eden.";
+			close;
+		}
+		#friheim_guide_step = 2;
+		if (isbegin_quest(99001) == 1)
+			completequest 99001;
+		if (isbegin_quest(99002) == 0)
+			setquest 99002;
+		mes "[Friheim Guide]";
+		mes "A real adventurer now. Take these for";
+		mes "the road - account-bound, like the kit.";
+		if (checkweight(503,20))
+			getitembound 503,20,BOUND_ACCOUNT;
+		if (checkweight(602,3))
+			getitembound 602,3,BOUND_ACCOUNT;
+		next;
+		mes "[Friheim Guide]";
+		mes "Now report to me inside Eden Group HQ.";
+		mes "I can send you there once, free.";
+		next;
+		if (select("Send me to Eden Group HQ:Not yet") == 1) {
+			close2;
+			warp "moc_para01",44,28;
+			end;
+		}
+		close;
+	}
+	if (#friheim_guide_step == 2) {
+		if (strnpcinfo(4) != "moc_para01") {
+			mes "[Friheim Guide]";
+			mes "Report to the guide inside Eden Group";
+			mes "HQ to finish. I can send you there.";
+			next;
+			if (select("Send me to Eden Group HQ:Not yet") == 1) {
+				close2;
+				warp "moc_para01",44,28;
+				end;
+			}
+			close;
+		}
+		#friheim_guide_step = 3;
+		if (isbegin_quest(99002) == 1)
+			completequest 99002;
+		mes "[Friheim Guide]";
+		mes "Welcome to Eden Group. The boards here";
+		mes "give gear quests for your level band -";
+		mes "that gear carries you a long way.";
+		mes "Guide complete. See you out there.";
+		close;
+	}
+	mes "[Friheim Guide]";
+	mes "Guide already complete for this account.";
+	mes "Eden boards, Warper, Auction House and";
+	mes "the weekly free boosters are your loop.";
+	close;
+
+S_Kit:
+	if (#friheim_starter_kit) {
+		mes "[Friheim Guide]";
+		mes "Your account already claimed the";
+		mes "starter kit. It is once per account,";
+		mes "so no alt can farm it.";
+		close;
+	}
+	if (!checkweight(502,30) || !checkweight(505,10) || !checkweight(601,20) || !checkweight(602,5)) {
+		mes "[Friheim Guide]";
+		mes "You are carrying too much for the kit.";
+		mes "Free some weight and talk to me again.";
+		close;
+	}
+	#friheim_starter_kit = 1;
+	getitembound 502,30,BOUND_ACCOUNT;	// Orange Potion
+	getitembound 505,10,BOUND_ACCOUNT;	// Blue Potion
+	getitembound 601,20,BOUND_ACCOUNT;	// Fly Wing
+	getitembound 602,5,BOUND_ACCOUNT;	// Butterfly Wing
+	mes "[Friheim Guide]";
+	mes "Starter kit delivered: 30 Orange";
+	mes "Potions, 10 Blue Potions, 20 Fly Wings";
+	mes "and 5 Butterfly Wings.";
+	mes "All account-bound consumables: use";
+	mes "them, they are not power you keep.";
+	close;
+
+OnInit:
+	questinfo(QTYPE_QUEST, QMARK_YELLOW, "#friheim_guide_step == 0");
+	end;
+}
+izlude,126,150,4	duplicate(Friheim Guide#guide_prt)	Friheim Guide#guide_izl	4_F_KAFRA2
+moc_para01,46,28,4	duplicate(Friheim Guide#guide_prt)	Friheim Guide#guide_eden	4_F_KAFRA2
