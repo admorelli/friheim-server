@@ -1,0 +1,43 @@
+# Friheim account achievements (growth/achievements-rested).
+# Completion is account-wide in the Chronicler script; these
+# stock entries exist so the claiming character also sees
+# them in the achievement window. No TitleId is invented:
+# the client title list has no Friheim entries yet, so the
+# cosmetic title lives account-side until client work lands.
+Header:
+  Type: ACHIEVEMENT_DB
+  Version: 2
+
+Body:
+  - Id: 990001
+    Group: Job_Change
+    Name: "[Friheim] First Steps"
+    Score: 10
+  - Id: 990002
+    Group: Adventure
+    Name: "[Friheim] Eden Adventurer"
+    Score: 10
+  - Id: 990003
+    Group: Goal_Level
+    Name: "[Friheim] Level 50"
+    Score: 10
+  - Id: 990004
+    Group: Goal_Level
+    Name: "[Friheim] Level 99"
+    Score: 20
+  - Id: 990005
+    Group: Goal_Level
+    Name: "[Friheim] Level 150"
+    Score: 30
+  - Id: 990006
+    Group: Goal_Achieve
+    Name: "[Friheim] Weekly Regular"
+    Score: 10
+  - Id: 990007
+    Group: Adventure
+    Name: "[Friheim] Chapter One"
+    Score: 20
+  - Id: 990008
+    Group: Party
+    Name: "[Friheim] Social Butterfly"
+    Score: 10

@@ -27,3 +27,13 @@ vip_base_exp_increase: 0
 vip_job_exp_increase: 0
 vip_drop_increase: 0
 vip_bm_increase: 0
+
+// Friheim rested bonus (growth/achievements-rested): light and
+// equal for every account, never sold, no VIP. Offline time earns
+// 1 rested minute per 10 minutes away, stored up to 120 minutes;
+// 30 rested minutes buy 30 minutes of +10% EXP at the Chronicler
+// (counts toward the +100% personal bonus cap).
+friheim_rested_enabled: 1
+friheim_rested_percent: 10
+friheim_rested_cap_minutes: 120
+friheim_rested_accrual_divisor: 10

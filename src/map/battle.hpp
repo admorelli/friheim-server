@@ -388,6 +388,10 @@ struct Battle_Config
 	int32 friheim_card_remover_price; // Friheim: zeny base price of card removal (per card = 1/8), scaled per realm
 	int32 friheim_hunting_missions; // Friheim: stock hunting missions enabled (Swift/Storm only)
 	int32 friheim_hunting_zeny_modifier; // Friheim: hunting mission zeny reward modifier, calibrated per realm
+	int32 friheim_rested_enabled; // Friheim: rested EXP bonus on/off, equal for every account (no VIP)
+	int32 friheim_rested_percent; // Friheim: rested EXP bonus percent while active
+	int32 friheim_rested_cap_minutes; // Friheim: maximum stored rested minutes per account
+	int32 friheim_rested_accrual_divisor; // Friheim: offline minutes needed to earn 1 rested minute
 	int32 multi_level_up_base;
 	int32 multi_level_up_job;
 	int32 max_exp_gain_rate; //Max amount of exp bar % you can get in one go.
