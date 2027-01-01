@@ -1,0 +1,24 @@
+# Friheim Chapter 1 quest log entries (growth/chapter-1-quest).
+# Friheim quest id allocation: 99001-99009 onboarding,
+# 99011-99019 chapter 1, 99021-99036 weekly events.
+Header:
+  Type: QUEST_DB
+  Version: 3
+
+Body:
+  - Id: 99011
+    Title: "[Chapter 1] The silent bell: Tomas in Izlude"
+  - Id: 99012
+    Title: "[Chapter 1] Clear the dock road: Fabre x15"
+    Targets:
+      - Mob: FABRE
+        Count: 15
+  - Id: 99013
+    Title: "[Chapter 1] The Eden end: Warden Sella"
+  - Id: 99014
+    Title: "[Chapter 1] Hornets in the store: Hornet x10"
+    Targets:
+      - Mob: HORNET
+        Count: 10
+  - Id: 99015
+    Title: "[Chapter 1] Tell Mira the bell rings again"

@@ -1,0 +1,171 @@
+//===== Friheim Script ======================================
+//= Chapter 1: The Bell That Didn't Ring (Friheim growth,
+//= 2027-01-01)
+//===== Description: =========================================
+//= Own short English story chapter, account-wide progress
+//= (#fch1_step, quest log 99011-99015 in db/import/
+//= quest_db.yml). Three NPCs: Mira in Prontera, Tomas in
+//= Izlude and Warden Sella in Eden Group HQ. Two small
+//= hunts (15 Fabre, 10 Hornet) carry the middle. Reward
+//= is consumables and a little zeny only - no equipment,
+//= no permanent power. Finishing sets #fch1_step = 99,
+//= which the account achievements branch reads for its
+//= "Chapter One" title.
+//============================================================
+
+prontera,150,174,4	script	Mira#ch1_prt	4_F_03,{
+	if (#fch1_step == 0) {
+		mes "[Mira]";
+		mes "You hear that? Nothing. Prontera's";
+		mes "morning bell did not ring today, and";
+		mes "the bell-ringer swears he pulled it.";
+		mes "Something is off between here, Izlude";
+		mes "and Eden. Will you look into it?";
+		next;
+		if (BaseLevel < 5) {
+			mes "[Mira]";
+			mes "Hmm, you are very new. Reach Base";
+			mes "Level 5 first - the Friheim Guide";
+			mes "near the fountain can point the way.";
+			close;
+		}
+		if (select("I will investigate:Not now") == 2)
+			close;
+		#fch1_step = 1;
+		if (isbegin_quest(99011) == 0)
+			setquest 99011;
+		mes "[Mira]";
+		mes "Start with Tomas at Izlude docks.";
+		mes "He mends the bell ropes shipped from";
+		mes "there. Tell him Mira sent you.";
+		close;
+	}
+	if (#fch1_step < 5) {
+		mes "[Mira]";
+		mes "The bell is still silent. Tomas in";
+		mes "Izlude, then Warden Sella in Eden -";
+		mes "follow the rope, so to speak.";
+		close;
+	}
+	if (#fch1_step == 5) {
+		#fch1_step = 99;
+		if (isbegin_quest(99015) == 1)
+			completequest 99015;
+		Zeny = Zeny + 3000;
+		if (checkweight(504,15)) getitembound 504,15,BOUND_ACCOUNT;
+		if (checkweight(505,10)) getitembound 505,10,BOUND_ACCOUNT;
+		if (checkweight(602,3)) getitembound 602,3,BOUND_ACCOUNT;
+		mes "[Mira]";
+		mes "Listen... there it is. The bell rings";
+		mes "again, thanks to you. The rope was";
+		mes "never cut - it was tangled by nesting";
+		mes "Hornets, and Eden's stores are safe.";
+		mes "Take this, with Prontera's thanks.";
+		next;
+		mes "^0055FFChapter 1 complete: The Bell That";
+		mes "Didn't Ring.^000000";
+		mes "The Chronicler records it for your";
+		mes "whole account.";
+		close;
+	}
+	mes "[Mira]";
+	mes "The bell rings every morning now.";
+	mes "Chapter 1 is yours, adventurer.";
+	close;
+
+OnInit:
+	questinfo(QTYPE_QUEST, QMARK_YELLOW, "#fch1_step == 0 && BaseLevel >= 5");
+	end;
+}
+
+izlude,116,140,4	script	Tomas#ch1_izl	100,{
+	if (#fch1_step == 1) {
+		#fch1_step = 2;
+		if (isbegin_quest(99011) == 1)
+			completequest 99011;
+		if (isbegin_quest(99012) == 0)
+			setquest 99012;
+		mes "[Tomas]";
+		mes "Mira sent you? Then the bell really";
+		mes "is silent. My ropes left Izlude fine,";
+		mes "but Fabres have been chewing every";
+		mes "crate on the dock road. Clear 15 of";
+		mes "them so I can check the spare rope.";
+		close;
+	}
+	if (#fch1_step == 2) {
+		if (checkquest(99012, HUNTING) != 2) {
+			mes "[Tomas]";
+			mes "Fabres on the dock road - 15 of them.";
+			mes "Your quest log keeps count.";
+			close;
+		}
+		#fch1_step = 3;
+		completequest 99012;
+		if (isbegin_quest(99013) == 0)
+			setquest 99013;
+		mes "[Tomas]";
+		mes "Rope is sound, crates are safe. So";
+		mes "the problem is at the Eden end:";
+		mes "Warden Sella keeps the spare bell";
+		mes "fittings. Ask her what she has seen.";
+		close;
+	}
+	if (#fch1_step == 0) {
+		mes "[Tomas]";
+		mes "Docks are busy, friend. If you are";
+		mes "new, the Friheim Guide in town helps.";
+		close;
+	}
+	mes "[Tomas]";
+	mes "Ropes mended, bell ringing - good";
+	mes "work. Mira in Prontera has the rest";
+	mes "of your story.";
+	close;
+}
+
+moc_para01,30,28,4	script	Warden Sella#ch1_eden	4_F_EDEN_MASTER,{
+	if (#fch1_step == 3) {
+		#fch1_step = 4;
+		if (isbegin_quest(99013) == 1)
+			completequest 99013;
+		if (isbegin_quest(99014) == 0)
+			setquest 99014;
+		mes "[Warden Sella]";
+		mes "Tomas is right to send you. Hornets";
+		mes "nested in our fitting store and";
+		mes "tangled every spare rope we had -";
+		mes "including Prontera's. Drive off 10";
+		mes "Hornets and I will free the ropes.";
+		close;
+	}
+	if (#fch1_step == 4) {
+		if (checkquest(99014, HUNTING) != 2) {
+			mes "[Warden Sella]";
+			mes "10 Hornets, adventurer. They nest";
+			mes "wherever ropes and crates pile up.";
+			close;
+		}
+		#fch1_step = 5;
+		completequest 99014;
+		if (isbegin_quest(99015) == 0)
+			setquest 99015;
+		mes "[Warden Sella]";
+		mes "Ropes free, fittings packed, and a";
+		mes "fast cart already left for Prontera.";
+		mes "Go tell Mira - she will want to hear";
+		mes "that bell herself.";
+		close;
+	}
+	if (#fch1_step == 0) {
+		mes "[Warden Sella]";
+		mes "Eden Group keeps the roads safe.";
+		mes "Mira in Prontera was asking for help";
+		mes "with a silent bell, if you are free.";
+		close;
+	}
+	mes "[Warden Sella]";
+	mes "Eden thanks you. Prontera's bell";
+	mes "rings again because of your work.";
+	close;
+}
