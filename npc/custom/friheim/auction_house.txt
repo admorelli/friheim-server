@@ -31,6 +31,13 @@
 //= Class/job restrictions are not exposed by getiteminfo, so
 //= there is deliberately no class filter yet. Price filters
 //= and price sorts only ever compare inside one currency.
+//= Market maker (ah_market_maker.txt, off by default): rows
+//= with is_market_maker = 1 / account_id 0, named
+//= "[Friheim MM]", are kickstart liquidity at deliberately
+//= overpriced sell / underpriced buy prices. Trading with
+//= them is capped and cooled down below (S_MmTradeCheck),
+//= proceeds/items owed to the market maker are burned
+//= instead of claimed, and expiry creates no claim for it.
 //= Catalogue item currencies move through AH escrow even when
 //= the item itself is bound/NoTrade in normal play: that is
 //= the deliberate Friheim choice that makes episode tokens
@@ -100,6 +107,12 @@ OnInit:
 			query_sql "UPDATE `friheim_ah_order` SET `item_type`=" + @ah_meta_type + ",`item_subtype`=" + @ah_meta_subtype + ",`locations`=" + @ah_meta_loc + ",`slots`=" + @ah_meta_slots + ",`equip_level_min`=" + @ah_meta_lvmin + ",`equip_level_max`=" + @ah_meta_lvmax + " WHERE `item_id`=" + .@bitem[.@bi] + " AND `item_type`<0";
 		}
 	}
+	// Market-maker marker (additive; ah_market_maker.txt owns
+	// the feature, this column must exist for S_Expire and the
+	// trade hooks even if that script is not loaded).
+	query_sql "ALTER TABLE `friheim_ah_listing` ADD COLUMN IF NOT EXISTS `is_market_maker` TINYINT UNSIGNED NOT NULL DEFAULT 0";
+	query_sql "ALTER TABLE `friheim_ah_order` ADD COLUMN IF NOT EXISTS `is_market_maker` TINYINT UNSIGNED NOT NULL DEFAULT 0";
+	query_sql "CREATE TABLE IF NOT EXISTS `friheim_ah_mm_ledger` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, `day` INT UNSIGNED NOT NULL, `account_id` INT UNSIGNED NOT NULL DEFAULT 0, `kind` VARCHAR(16) NOT NULL, `item_id` INT UNSIGNED NOT NULL DEFAULT 0, `amount` INT UNSIGNED NOT NULL DEFAULT 0, `price` BIGINT UNSIGNED NOT NULL DEFAULT 0, `zeny_value` BIGINT UNSIGNED NOT NULL DEFAULT 0, `created_at` INT UNSIGNED NOT NULL, PRIMARY KEY (`id`), KEY `idx_mm_ledger_day` (`day`,`kind`,`item_id`), KEY `idx_mm_ledger_account` (`account_id`,`created_at`)) ENGINE=InnoDB";
 	callsub S_Expire;
 	initnpctimer;
 	end;
@@ -440,6 +453,66 @@ S_ClaimCollectOne:
 	@ah_claim_done = 1;
 	return;
 
+// ---- market-maker trade guard (account_id 0 rows only) ----
+// Inputs: @ah_mm_item, @ah_mm_qty, @ah_mm_price. Output:
+// @ah_mm_ok (1 = allowed) and @ah_mm_msg$ when refused.
+// Caps come from friheim_ah_mm_config; usage from the ledger
+// ah_market_maker.txt writes. Fails closed: a market-maker
+// row with no readable config/ledger is not tradable.
+S_MmTradeCheck:
+	@ah_mm_ok = 0;
+	@ah_mm_msg$ = "That market-maker offer is unavailable.";
+	.@n = query_sql("SELECT `value` FROM `friheim_ah_mm_config` WHERE `key`='enabled'", .@enabled);
+	if (.@n != 1 || .@enabled[0] != 1)
+		return;
+	.@n = query_sql("SELECT `key`,`value` FROM `friheim_ah_mm_config` WHERE `key` IN ('max_qty_per_item_per_day','max_zeny_per_day','per_account_daily_qty','cooldown_minutes')", .@key$, .@val);
+	.@max_qty = 0; .@max_zeny = 0; .@max_acc = 0; .@cooldown = 0;
+	for (.@i = 0; .@i < .@n; .@i++) {
+		if (.@key$[.@i] == "max_qty_per_item_per_day") .@max_qty = .@val[.@i];
+		else if (.@key$[.@i] == "max_zeny_per_day") .@max_zeny = .@val[.@i];
+		else if (.@key$[.@i] == "per_account_daily_qty") .@max_acc = .@val[.@i];
+		else if (.@key$[.@i] == "cooldown_minutes") .@cooldown = .@val[.@i];
+	}
+	if (.@max_qty < 1 || .@max_zeny < 1 || .@max_acc < 1)
+		return;
+	.@now = gettimetick(2);
+	.@day = .@now / 86400;
+	.@acc = getcharid(3);
+	.@n = query_sql("SELECT COALESCE(SUM(`amount`),0) FROM `friheim_ah_mm_ledger` WHERE `day`=" + .@day + " AND `item_id`=" + @ah_mm_item + " AND `kind` IN ('trade_sell','trade_buy')", .@item_qty);
+	if (.@item_qty[0] + @ah_mm_qty > .@max_qty) {
+		@ah_mm_msg$ = "The market maker's daily limit for this item is reached. Player listings are unaffected.";
+		return;
+	}
+	.@n = query_sql("SELECT COALESCE(SUM(`amount`),0) FROM `friheim_ah_mm_ledger` WHERE `day`=" + .@day + " AND `account_id`=" + .@acc + " AND `kind` IN ('trade_sell','trade_buy')", .@acc_qty);
+	if (.@acc_qty[0] + @ah_mm_qty > .@max_acc) {
+		@ah_mm_msg$ = "Your daily market-maker limit is reached. Player listings are unaffected.";
+		return;
+	}
+	.@n = query_sql("SELECT COALESCE(SUM(`zeny_value`),0) FROM `friheim_ah_mm_ledger` WHERE `day`=" + .@day + " AND `kind` IN ('post_sell','post_buy','trade_sell','trade_buy')", .@zeny_today);
+	if (.@zeny_today[0] + @ah_mm_qty * @ah_mm_price > .@max_zeny) {
+		@ah_mm_msg$ = "The market maker's daily zeny limit is reached. Player listings are unaffected.";
+		return;
+	}
+	if (.@cooldown > 0) {
+		.@n = query_sql("SELECT COALESCE(MAX(`created_at`),0) FROM `friheim_ah_mm_ledger` WHERE `account_id`=" + .@acc + " AND `item_id`=" + @ah_mm_item + " AND `kind` IN ('trade_sell','trade_buy')", .@last);
+		if (.@last[0] > 0 && .@now - .@last[0] < .@cooldown * 60) {
+			@ah_mm_msg$ = "Market-maker cooldown for this item: try again in " + ((.@cooldown * 60 - (.@now - .@last[0]) + 59) / 60) + " minute(s).";
+			return;
+		}
+	}
+	@ah_mm_ok = 1;
+	@ah_mm_msg$ = "";
+	return;
+
+// Inputs: @ah_mm_kind$ ('trade_sell' = player bought from the
+// MM, zeny burned; 'trade_buy' = player sold into the MM,
+// item burned), @ah_mm_item, @ah_mm_qty, @ah_mm_price.
+S_MmTradeRecord:
+	.@now = gettimetick(2);
+	query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`account_id`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) VALUES (" + (.@now / 86400) + "," + getcharid(3) + ",'" + escape_sql(@ah_mm_kind$) + "'," + @ah_mm_item + "," + @ah_mm_qty + "," + @ah_mm_price + "," + (@ah_mm_qty * @ah_mm_price) + "," + .@now + ")";
+	logmes "[Friheim MM] " + @ah_mm_kind$ + " account " + getcharid(3) + " item " + @ah_mm_item + " x" + @ah_mm_qty + " @ " + @ah_mm_price + "z";
+	return;
+
 // ---- expiry sweep: returns go to claims, never vanish ----
 S_Expire:
 	// Claim expired rows with a random sweep token first, so two
@@ -448,11 +521,15 @@ S_Expire:
 	.@now = gettimetick(2);
 	.@token = rand(1, 2000000000);
 	query_sql "UPDATE `friheim_ah_listing` SET `status`='expired',`sweep`="+.@token+" WHERE `status`='active' AND `expires_at`<="+.@now;
-	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`item_id`,`amount`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`note`,`created_at`) SELECT `account_id`,'item',`item_id`,`amount`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,'Listing expired',"+.@now+" FROM `friheim_ah_listing` WHERE `status`='expired' AND `sweep`="+.@token+" AND `amount`>0";
+	// Market-maker stock burns on expiry: ledger, never a claim.
+	query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) SELECT "+(.@now / 86400)+",'expire',`item_id`,`amount`,`price`,`amount`*`price`,"+.@now+" FROM `friheim_ah_listing` WHERE `status`='expired' AND `sweep`="+.@token+" AND `amount`>0 AND `is_market_maker`=1";
+	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`item_id`,`amount`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,`note`,`created_at`) SELECT `account_id`,'item',`item_id`,`amount`,`refine`,`identify`,`attribute`,`card1`,`card2`,`card3`,`card4`,`grade`,`opt1`,`opt1v`,`opt1p`,`opt2`,`opt2v`,`opt2p`,`opt3`,`opt3v`,`opt3p`,`opt4`,`opt4v`,`opt4p`,`opt5`,`opt5v`,`opt5p`,'Listing expired',"+.@now+" FROM `friheim_ah_listing` WHERE `status`='expired' AND `sweep`="+.@token+" AND `amount`>0 AND `is_market_maker`=0";
 	query_sql "UPDATE `friheim_ah_listing` SET `amount`=0 WHERE `status`='expired' AND `sweep`="+.@token;
 	.@token = rand(1, 2000000000);
 	query_sql "UPDATE `friheim_ah_order` SET `status`='expired',`sweep`="+.@token+" WHERE `status`='active' AND `expires_at`<="+.@now;
-	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`zeny`,`currency_code`,`currency_amount`,`note`,`created_at`) SELECT `account_id`,IF(`currency_code`='zeny','zeny','currency'),IF(`currency_code`='zeny',`amount`*`price`,0),`currency_code`,`amount`*`price`,'Buy order expired',"+.@now+" FROM `friheim_ah_order` WHERE `status`='expired' AND `sweep`="+.@token+" AND `amount`>0";
+	// Market-maker escrow burns on expiry: ledger, never a claim.
+	query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) SELECT "+(.@now / 86400)+",'expire',`item_id`,`amount`,`price`,`amount`*`price`,"+.@now+" FROM `friheim_ah_order` WHERE `status`='expired' AND `sweep`="+.@token+" AND `amount`>0 AND `is_market_maker`=1";
+	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`zeny`,`currency_code`,`currency_amount`,`note`,`created_at`) SELECT `account_id`,IF(`currency_code`='zeny','zeny','currency'),IF(`currency_code`='zeny',`amount`*`price`,0),`currency_code`,`amount`*`price`,'Buy order expired',"+.@now+" FROM `friheim_ah_order` WHERE `status`='expired' AND `sweep`="+.@token+" AND `amount`>0 AND `is_market_maker`=0";
 	query_sql "UPDATE `friheim_ah_order` SET `amount`=0 WHERE `status`='expired' AND `sweep`="+.@token;
 	return;
 
@@ -535,6 +612,15 @@ S_Browse:
 		mes "You cannot carry that.";
 		return;
 	}
+	if (.@acc[.@i] == 0) {
+		@ah_mm_item = .@item[.@i]; @ah_mm_qty = .@qty; @ah_mm_price = .@price[.@i];
+		callsub S_MmTradeCheck;
+		if (!@ah_mm_ok) {
+			mes "[Auction House]";
+			mes @ah_mm_msg$;
+			return;
+		}
+	}
 	mes "[Auction House]";
 	mes "Buy " + .@qty + " x " + getitemname(.@item[.@i]);
 	mes "for " + callfunc("F_InsertComma", .@total) + " " + @ah_cur_label$ + "?";
@@ -565,10 +651,16 @@ S_Browse:
 	setarray .@oparam[0], .@o1p[0], .@o2p[0], .@o3p[0], .@o4p[0], .@o5p[0];
 	getitem4 .@item[.@i], .@qty, .@ident[0], .@ref[.@i], .@attr[0], .@c1[.@i], .@c2[.@i], .@c3[.@i], .@c4[.@i], .@grade[0], .@oid, .@oval, .@oparam;
 	.@proceeds = .@total - (.@total * @ah_cur_tax / 100);
-	@ah_claim_acc = .@acc[.@i];
-	@ah_claim_amt = .@proceeds;
-	@ah_claim_note$ = "Sale: " + getitemname(.@item[.@i]) + " x" + .@qty;
-	callsub S_CurClaim;
+	if (.@acc[.@i] == 0) {
+		// Market maker: the zeny paid is burned, no claim.
+		@ah_mm_kind$ = "trade_sell"; @ah_mm_item = .@item[.@i]; @ah_mm_qty = .@qty; @ah_mm_price = .@price[.@i];
+		callsub S_MmTradeRecord;
+	} else {
+		@ah_claim_acc = .@acc[.@i];
+		@ah_claim_amt = .@proceeds;
+		@ah_claim_note$ = "Sale: " + getitemname(.@item[.@i]) + " x" + .@qty;
+		callsub S_CurClaim;
+	}
 	if (.@left[0] == 0)
 		query_sql "UPDATE `friheim_ah_listing` SET `status`='sold' WHERE `id`="+.@id[.@i];
 	query_sql "INSERT INTO `friheim_ah_history` (`account_id`,`kind`,`item_id`,`amount`,`price`,`currency_code`,`counterpart`,`created_at`) VALUES ("+getcharid(3)+",'buy',"+.@item[.@i]+","+.@qty+","+.@price[.@i]+",'"+escape_sql(@ah_cur_code$)+"','"+escape_sql(.@seller$[.@i])+"',"+gettimetick(2)+"),("+.@acc[.@i]+",'sell',"+.@item[.@i]+","+.@qty+","+.@price[.@i]+",'"+escape_sql(@ah_cur_code$)+"','"+escape_sql(strcharinfo(0))+"',"+gettimetick(2)+")";
@@ -816,6 +908,15 @@ S_OrderSell:
 		return;
 	}
 	.@total = .@qty * .@price[.@i];
+	if (.@acc[.@i] == 0) {
+		@ah_mm_item = .@item[.@i]; @ah_mm_qty = .@qty; @ah_mm_price = .@price[.@i];
+		callsub S_MmTradeCheck;
+		if (!@ah_mm_ok) {
+			mes "[Auction House]";
+			mes @ah_mm_msg$;
+			return;
+		}
+	}
 	mes "[Auction House]";
 	mes "Sell " + .@qty + " for " + callfunc("F_InsertComma", .@total) + " " + @ah_cur_label$;
 	mes "(before " + @ah_cur_tax + "% tax)?";
@@ -840,7 +941,12 @@ S_OrderSell:
 		@ah_claim_note$ = "Buy order sale: " + getitemname(.@item[.@i]) + " x" + .@qty;
 		callsub S_CurClaim;
 	}
-	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`item_id`,`amount`,`note`,`created_at`) VALUES ("+.@acc[.@i]+",'item',"+.@item[.@i]+","+.@qty+",'Buy order filled: "+escape_sql(getitemname(.@item[.@i]))+"',"+gettimetick(2)+")";
+	if (.@acc[.@i] == 0) {
+		// Market maker: the item sold into it is burned.
+		@ah_mm_kind$ = "trade_buy"; @ah_mm_item = .@item[.@i]; @ah_mm_qty = .@qty; @ah_mm_price = .@price[.@i];
+		callsub S_MmTradeRecord;
+	} else
+		query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`item_id`,`amount`,`note`,`created_at`) VALUES ("+.@acc[.@i]+",'item',"+.@item[.@i]+","+.@qty+",'Buy order filled: "+escape_sql(getitemname(.@item[.@i]))+"',"+gettimetick(2)+")";
 	.@n2 = query_sql("SELECT `amount` FROM `friheim_ah_order` WHERE `id`="+.@id[.@i], .@left);
 	if (.@left[0] == 0)
 		query_sql "UPDATE `friheim_ah_order` SET `status`='filled' WHERE `id`="+.@id[.@i];
@@ -1626,6 +1732,11 @@ S_WBuy:
 	callsub S_CurBalance;
 	if (@ah_cur_bal < .@total) { callsub S_WBrowse, "You need " + callfunc("F_InsertComma", .@total) + " " + @ah_cur_label$ + " (you have " + callfunc("F_InsertComma", @ah_cur_bal) + ")."; return; }
 	if (!checkweight(.@item[0], .@qty)) { callsub S_WBrowse, "You cannot carry that."; return; }
+	if (.@acc[0] == 0) {
+		@ah_mm_item = .@item[0]; @ah_mm_qty = .@qty; @ah_mm_price = .@price[0];
+		callsub S_MmTradeCheck;
+		if (!@ah_mm_ok) { @ahw_err$ = "ah_mm_limit	" + @ah_mm_msg$; callsub S_WBrowse, @ah_mm_msg$; return; }
+	}
 	query_sql "UPDATE `friheim_ah_listing` SET `amount`=`amount`-" + .@qty + " WHERE `id`=" + .@id + " AND `status`='active' AND `amount`>=" + .@qty;
 	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
 	if (.@rows[0] != 1) { @ahw_err$ = "ah_listing_unavailable	That listing just sold out."; callsub S_WBrowse, "That listing just sold out."; return; }
@@ -1642,10 +1753,15 @@ S_WBuy:
 	setarray .@oparam[0], .@o1p[0], .@o2p[0], .@o3p[0], .@o4p[0], .@o5p[0];
 	getitem4 .@item[0], .@qty, .@ident[0], .@ref[0], .@attr[0], .@c1[0], .@c2[0], .@c3[0], .@c4[0], .@grade[0], .@oid, .@oval, .@oparam;
 	.@proceeds = .@total - (.@total * @ah_cur_tax / 100);
-	@ah_claim_acc = .@acc[0];
-	@ah_claim_amt = .@proceeds;
-	@ah_claim_note$ = "Sale: " + getitemname(.@item[0]) + " x" + .@qty;
-	callsub S_CurClaim;
+	if (.@acc[0] == 0) {
+		@ah_mm_kind$ = "trade_sell"; @ah_mm_item = .@item[0]; @ah_mm_qty = .@qty; @ah_mm_price = .@price[0];
+		callsub S_MmTradeRecord;
+	} else {
+		@ah_claim_acc = .@acc[0];
+		@ah_claim_amt = .@proceeds;
+		@ah_claim_note$ = "Sale: " + getitemname(.@item[0]) + " x" + .@qty;
+		callsub S_CurClaim;
+	}
 	if (.@left[0] == 0)
 		query_sql "UPDATE `friheim_ah_listing` SET `status`='sold' WHERE `id`=" + .@id;
 	query_sql "INSERT INTO `friheim_ah_history` (`account_id`,`kind`,`item_id`,`amount`,`price`,`currency_code`,`counterpart`,`created_at`) VALUES (" + getcharid(3) + ",'buy'," + .@item[0] + "," + .@qty + "," + .@price[0] + ",'" + escape_sql(@ah_cur_code$) + "','" + escape_sql(.@seller$[0]) + "'," + gettimetick(2) + "),(" + .@acc[0] + ",'sell'," + .@item[0] + "," + .@qty + "," + .@price[0] + ",'" + escape_sql(@ah_cur_code$) + "','" + escape_sql(strcharinfo(0)) + "'," + gettimetick(2) + ")";
@@ -1741,6 +1857,11 @@ S_WOrderSell:
 	@ah_cur_code$ = .@cur$[0];
 	callsub S_CurResolve;
 	if (!@ah_cur_ok) { @ahw_err$ = "ah_currency_unavailable	That order's currency is unavailable."; callsub S_WOrders, "That order's currency is unavailable."; return; }
+	if (.@acc[0] == 0) {
+		@ah_mm_item = .@item[0]; @ah_mm_qty = .@qty; @ah_mm_price = .@price[0];
+		callsub S_MmTradeCheck;
+		if (!@ah_mm_ok) { @ahw_err$ = "ah_mm_limit	" + @ah_mm_msg$; callsub S_WOrders, @ah_mm_msg$; return; }
+	}
 	.@total = .@qty * .@price[0];
 	query_sql "UPDATE `friheim_ah_order` SET `amount`=`amount`-" + .@qty + " WHERE `id`=" + .@id + " AND `status`='active' AND `amount`>=" + .@qty;
 	.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
@@ -1760,7 +1881,11 @@ S_WOrderSell:
 		@ah_claim_note$ = "Buy order sale: " + getitemname(.@item[0]) + " x" + .@qty;
 		callsub S_CurClaim;
 	}
-	query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`item_id`,`amount`,`note`,`created_at`) VALUES (" + .@acc[0] + ",'item'," + .@item[0] + "," + .@qty + ",'Buy order filled: " + escape_sql(getitemname(.@item[0])) + "'," + gettimetick(2) + ")";
+	if (.@acc[0] == 0) {
+		@ah_mm_kind$ = "trade_buy"; @ah_mm_item = .@item[0]; @ah_mm_qty = .@qty; @ah_mm_price = .@price[0];
+		callsub S_MmTradeRecord;
+	} else
+		query_sql "INSERT INTO `friheim_ah_claim` (`account_id`,`kind`,`item_id`,`amount`,`note`,`created_at`) VALUES (" + .@acc[0] + ",'item'," + .@item[0] + "," + .@qty + ",'Buy order filled: " + escape_sql(getitemname(.@item[0])) + "'," + gettimetick(2) + ")";
 	.@n2 = query_sql("SELECT `amount` FROM `friheim_ah_order` WHERE `id`=" + .@id, .@left);
 	if (.@left[0] == 0)
 		query_sql "UPDATE `friheim_ah_order` SET `status`='filled' WHERE `id`=" + .@id;

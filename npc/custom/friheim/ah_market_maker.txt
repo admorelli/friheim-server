@@ -1,0 +1,323 @@
+//===== Friheim Script ======================================
+//= Auction House market maker (kickstart liquidity)
+//===== Description: =========================================
+//= Optional, OFF by default. When an operator enables it for a
+//= realm (friheim_ah_mm_config.enabled = 1 in that realm's
+//= database), this hidden NPC keeps a small, clearly marked
+//= presence in the Friheim Auction House for whitelisted
+//= progression staples only:
+//=   * sell listings priced ABOVE the operator reference price
+//=     (sell_markup_percent, default +35%): deliberately
+//=     overpriced, so any player listing at a fair price wins;
+//=   * buy orders priced BELOW the reference price
+//=     (buy_discount_percent, default -35%): deliberately
+//=     underpriced, so selling to a player always pays more.
+//= Reference prices are operator-set per item in
+//= friheim_ah_mm_item and are NEVER derived from player
+//= listings, so the book cannot be pumped or wash-traded into
+//= moving the market maker. Zeny only: no episode tokens, no
+//= earned/cosmetic credits, no barter.
+//=
+//= Transparency: every market-maker row carries
+//= is_market_maker = 1 and the seller/buyer name
+//= "[Friheim MM]", visible in the window, @ah dialogue, site
+//= and launcher exactly like a player name. It never trades
+//= with itself and never buys player listings or sells into
+//= player buy orders: it only posts, players choose to trade.
+//=
+//= Money/items: sell stock is minted by posting and the zeny
+//= a player pays is BURNED (no claim is created); buy-order
+//= escrow is minted up to the daily caps and items sold into
+//= it are BURNED. The normal AH tax still applies to a player
+//= selling into a market-maker buy order. Every post, trade,
+//= expiry, withdrawal and auto-off is written to
+//= friheim_ah_mm_ledger and logmes, so minted vs burned zeny
+//= is auditable per UTC day.
+//=
+//= Players first: the market maker does not post a sell
+//= listing while player listings for the item exist inside
+//= the no-undercut band (default: cheapest ask <= 300% of the
+//= market-maker price), and does not post a buy order while
+//= player bids exist inside the symmetric band. Per item it
+//= also stands down once player quantity at or below its
+//= sell price reaches liquidity_player_qty. Globally it
+//= switches itself OFF for good (enabled = 0, rows withdrawn)
+//= once player listings and distinct sellers reach the
+//= kickstart thresholds: it exists to kickstart an empty
+//= market, not to compete with a live one.
+//=
+//= Anti-abuse caps (config table, per realm): active
+//= listings/orders, stock per item, quantity per item per
+//= day, zeny value per day, quantity per account per day and
+//= a per-account per-item cooldown between market-maker
+//= trades (enforced in auction_house.txt trade paths).
+//= Full rules: doc/friheim-ah-market-maker.md
+//============================================================
+
+-	script	Friheim AH Market Maker#mm	-1,{
+	end;
+
+OnInit:
+	callsub S_MmSchema;
+	callsub S_MmTick;
+	initnpctimer;
+	end;
+
+OnTimer600000:
+	callsub S_MmTick;
+	initnpctimer;
+	end;
+
+// ---- schema + seeds (all disabled; operator opt-in) ----
+S_MmSchema:
+	query_sql "ALTER TABLE `friheim_ah_listing` ADD COLUMN IF NOT EXISTS `is_market_maker` TINYINT UNSIGNED NOT NULL DEFAULT 0";
+	query_sql "ALTER TABLE `friheim_ah_order` ADD COLUMN IF NOT EXISTS `is_market_maker` TINYINT UNSIGNED NOT NULL DEFAULT 0";
+	query_sql "CREATE TABLE IF NOT EXISTS `friheim_ah_mm_config` (`key` VARCHAR(48) NOT NULL, `value` BIGINT NOT NULL DEFAULT 0, `note` VARCHAR(160) NOT NULL DEFAULT '', PRIMARY KEY (`key`)) ENGINE=InnoDB";
+	query_sql "CREATE TABLE IF NOT EXISTS `friheim_ah_mm_item` (`item_id` INT UNSIGNED NOT NULL, `reference_price` BIGINT UNSIGNED NOT NULL DEFAULT 0, `enabled` TINYINT UNSIGNED NOT NULL DEFAULT 0, `sell_enabled` TINYINT UNSIGNED NOT NULL DEFAULT 1, `buy_enabled` TINYINT UNSIGNED NOT NULL DEFAULT 1, `max_stock` INT UNSIGNED NOT NULL DEFAULT 0, `note` VARCHAR(120) NOT NULL DEFAULT '', PRIMARY KEY (`item_id`)) ENGINE=InnoDB";
+	query_sql "CREATE TABLE IF NOT EXISTS `friheim_ah_mm_ledger` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, `day` INT UNSIGNED NOT NULL, `account_id` INT UNSIGNED NOT NULL DEFAULT 0, `kind` VARCHAR(16) NOT NULL, `item_id` INT UNSIGNED NOT NULL DEFAULT 0, `amount` INT UNSIGNED NOT NULL DEFAULT 0, `price` BIGINT UNSIGNED NOT NULL DEFAULT 0, `zeny_value` BIGINT UNSIGNED NOT NULL DEFAULT 0, `created_at` INT UNSIGNED NOT NULL, PRIMARY KEY (`id`), KEY `idx_mm_ledger_day` (`day`,`kind`,`item_id`), KEY `idx_mm_ledger_account` (`account_id`,`created_at`)) ENGINE=InnoDB";
+	// INSERT IGNORE: operator edits survive restarts/deploys.
+	query_sql "INSERT IGNORE INTO `friheim_ah_mm_config` (`key`,`value`,`note`) VALUES ('enabled',0,'Master switch per realm. 0 = off and withdrawn.'),('sell_markup_percent',35,'Sell price = reference + this %. Deliberately overpriced.'),('buy_discount_percent',35,'Buy price = reference - this %. Deliberately underpriced.'),('min_spread_percent',20,'Floor enforced on markup and discount.'),('stock_per_item',20,'Units per sell listing.'),('buy_qty_per_item',20,'Units per buy order.'),('max_active_listings',24,'Cap on live market-maker listings.'),('max_active_orders',24,'Cap on live market-maker buy orders.'),('max_qty_per_item_per_day',100,'Posted+traded units per item per UTC day.'),('max_zeny_per_day',2000000,'Posted+traded zeny value per UTC day.'),('per_account_daily_qty',40,'Units one account may trade with the MM per UTC day.'),('cooldown_minutes',60,'Per account+item cooldown between MM trades.'),('listing_hours',24,'Lifetime of MM listings/orders before expiry.'),('liquidity_player_qty',100,'Stand down per item at this player qty at/below MM sell price.'),('no_undercut_band_percent',300,'Do not post while player ask/bid is inside this band.'),('kickstart_player_listings',300,'Auto-off at this many active player listings...'),('kickstart_distinct_sellers',50,'...and this many distinct player sellers.'),('max_reference_price',10000000,'Sanity ceiling for whitelist reference prices.')";
+	// Progression staples, reference = NPC buy price at seed
+	// time. Every row disabled: review prices per realm first.
+	query_sql "INSERT IGNORE INTO `friheim_ah_mm_item` (`item_id`,`reference_price`,`enabled`,`note`) VALUES (501,10,0,'Red Potion'),(503,180,0,'Yellow Potion'),(504,1200,0,'White Potion'),(505,5000,0,'Blue Potion'),(601,250,0,'Fly Wing'),(602,1000,0,'Butterfly Wing'),(645,1200,0,'Concentration Potion'),(656,2200,0,'Awakening Potion'),(657,4500,0,'Berserk Potion'),(717,450,0,'Blue Gemstone'),(984,1100,0,'Oridecon'),(985,1100,0,'Elunium'),(999,1000,0,'Steel'),(1061,484,0,'Witched Starsand')";
+	return;
+
+// ---- read config into .mm_* (defaults = seeds above) ----
+S_MmConfig:
+	.mm_enabled = 0;
+	.mm_markup = 35;
+	.mm_discount = 35;
+	.mm_min_spread = 20;
+	.mm_stock = 20;
+	.mm_buy_qty = 20;
+	.mm_max_listings = 24;
+	.mm_max_orders = 24;
+	.mm_max_qty_day = 100;
+	.mm_max_zeny_day = 2000000;
+	.mm_account_qty_day = 40;
+	.mm_cooldown_min = 60;
+	.mm_listing_hours = 24;
+	.mm_liquidity_qty = 100;
+	.mm_band = 300;
+	.mm_kick_listings = 300;
+	.mm_kick_sellers = 50;
+	.mm_max_ref = 10000000;
+	.@n = query_sql("SELECT `key`,`value` FROM `friheim_ah_mm_config`", .@key$, .@val);
+	for (.@i = 0; .@i < .@n; .@i++) {
+		if (.@key$[.@i] == "enabled") .mm_enabled = .@val[.@i];
+		else if (.@key$[.@i] == "sell_markup_percent") .mm_markup = .@val[.@i];
+		else if (.@key$[.@i] == "buy_discount_percent") .mm_discount = .@val[.@i];
+		else if (.@key$[.@i] == "min_spread_percent") .mm_min_spread = .@val[.@i];
+		else if (.@key$[.@i] == "stock_per_item") .mm_stock = .@val[.@i];
+		else if (.@key$[.@i] == "buy_qty_per_item") .mm_buy_qty = .@val[.@i];
+		else if (.@key$[.@i] == "max_active_listings") .mm_max_listings = .@val[.@i];
+		else if (.@key$[.@i] == "max_active_orders") .mm_max_orders = .@val[.@i];
+		else if (.@key$[.@i] == "max_qty_per_item_per_day") .mm_max_qty_day = .@val[.@i];
+		else if (.@key$[.@i] == "max_zeny_per_day") .mm_max_zeny_day = .@val[.@i];
+		else if (.@key$[.@i] == "per_account_daily_qty") .mm_account_qty_day = .@val[.@i];
+		else if (.@key$[.@i] == "cooldown_minutes") .mm_cooldown_min = .@val[.@i];
+		else if (.@key$[.@i] == "listing_hours") .mm_listing_hours = .@val[.@i];
+		else if (.@key$[.@i] == "liquidity_player_qty") .mm_liquidity_qty = .@val[.@i];
+		else if (.@key$[.@i] == "no_undercut_band_percent") .mm_band = .@val[.@i];
+		else if (.@key$[.@i] == "kickstart_player_listings") .mm_kick_listings = .@val[.@i];
+		else if (.@key$[.@i] == "kickstart_distinct_sellers") .mm_kick_sellers = .@val[.@i];
+		else if (.@key$[.@i] == "max_reference_price") .mm_max_ref = .@val[.@i];
+	}
+	// Clamp to sane ranges; a bad config must fail closed.
+	if (.mm_min_spread < 1) .mm_min_spread = 1;
+	if (.mm_markup < .mm_min_spread) .mm_markup = .mm_min_spread;
+	if (.mm_discount < .mm_min_spread) .mm_discount = .mm_min_spread;
+	if (.mm_markup > 500) .mm_markup = 500;
+	if (.mm_discount > 90) .mm_discount = 90;
+	if (.mm_stock < 1) .mm_stock = 1;
+	if (.mm_buy_qty < 1) .mm_buy_qty = 1;
+	if (.mm_listing_hours < 1) .mm_listing_hours = 1;
+	if (.mm_listing_hours > 168) .mm_listing_hours = 168;
+	if (.mm_band < 100) .mm_band = 100;
+	return;
+
+// ---- withdraw every live MM row (disable / auto-off) ----
+// Sweep-token transition like S_Expire, so blue/green
+// generations ticking at once cannot double-log a withdrawal.
+S_MmWithdraw:
+	.@now = gettimetick(2);
+	.@day = .@now / 86400;
+	.@token = rand(1, 2000000000);
+	query_sql "UPDATE `friheim_ah_listing` SET `status`='cancelled',`sweep`=" + .@token + " WHERE `is_market_maker`=1 AND `status`='active'";
+	query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) SELECT " + .@day + ",'withdraw',`item_id`,`amount`,`price`,`amount`*`price`," + .@now + " FROM `friheim_ah_listing` WHERE `is_market_maker`=1 AND `status`='cancelled' AND `sweep`=" + .@token + " AND `amount`>0";
+	query_sql "UPDATE `friheim_ah_listing` SET `amount`=0 WHERE `is_market_maker`=1 AND `status`='cancelled' AND `sweep`=" + .@token;
+	.@token = rand(1, 2000000000);
+	query_sql "UPDATE `friheim_ah_order` SET `status`='cancelled',`sweep`=" + .@token + " WHERE `is_market_maker`=1 AND `status`='active'";
+	query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) SELECT " + .@day + ",'withdraw',`item_id`,`amount`,`price`,`amount`*`price`," + .@now + " FROM `friheim_ah_order` WHERE `is_market_maker`=1 AND `status`='cancelled' AND `sweep`=" + .@token + " AND `amount`>0";
+	query_sql "UPDATE `friheim_ah_order` SET `amount`=0 WHERE `is_market_maker`=1 AND `status`='cancelled' AND `sweep`=" + .@token;
+	return;
+
+S_MmTick:
+	callsub S_MmConfig;
+	if (!.mm_enabled) {
+		// Off means off: withdraw anything still live (operator
+		// disable, or a previous auto-off) and post nothing.
+		callsub S_MmWithdraw;
+		return;
+	}
+	if (.mm_max_listings < 1 || .mm_max_orders < 1 || .mm_max_qty_day < 1 || .mm_max_zeny_day < 1 || .mm_max_ref < 1) {
+		logmes "[Friheim MM] tick aborted: non-positive cap in config";
+		return;
+	}
+	.@now = gettimetick(2);
+	.@day = .@now / 86400;
+	// Kickstart auto-off: a live player market no longer needs
+	// this. Both thresholds must be met; then off for good
+	// until an operator deliberately re-enables it.
+	.@n = query_sql("SELECT COUNT(*),COUNT(DISTINCT `account_id`) FROM `friheim_ah_listing` WHERE `status`='active' AND `amount`>0 AND `is_market_maker`=0", .@plist, .@psellers);
+	if (.@n == 1 && .mm_kick_listings > 0 && .mm_kick_sellers > 0 && .@plist[0] >= .mm_kick_listings && .@psellers[0] >= .mm_kick_sellers) {
+		query_sql "UPDATE `friheim_ah_mm_config` SET `value`=0 WHERE `key`='enabled'";
+		query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`created_at`) VALUES (" + .@day + ",'auto_off'," + .@now + ")";
+		logmes "[Friheim MM] auto-off: " + .@plist[0] + " player listings from " + .@psellers[0] + " sellers reached kickstart thresholds";
+		callsub S_MmWithdraw;
+		return;
+	}
+	// Rows for items no longer whitelisted/enabled are withdrawn
+	// by the per-item price check below only for enabled items,
+	// so sweep the rest here.
+	.@token = rand(1, 2000000000);
+	query_sql "UPDATE `friheim_ah_listing` l LEFT JOIN `friheim_ah_mm_item` w ON w.`item_id`=l.`item_id` AND w.`enabled`=1 AND w.`sell_enabled`=1 SET l.`status`='cancelled',l.`sweep`=" + .@token + " WHERE l.`is_market_maker`=1 AND l.`status`='active' AND w.`item_id` IS NULL";
+	query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) SELECT " + .@day + ",'withdraw',`item_id`,`amount`,`price`,`amount`*`price`," + .@now + " FROM `friheim_ah_listing` WHERE `is_market_maker`=1 AND `status`='cancelled' AND `sweep`=" + .@token + " AND `amount`>0";
+	query_sql "UPDATE `friheim_ah_listing` SET `amount`=0 WHERE `is_market_maker`=1 AND `status`='cancelled' AND `sweep`=" + .@token;
+	.@token = rand(1, 2000000000);
+	query_sql "UPDATE `friheim_ah_order` o LEFT JOIN `friheim_ah_mm_item` w ON w.`item_id`=o.`item_id` AND w.`enabled`=1 AND w.`buy_enabled`=1 SET o.`status`='cancelled',o.`sweep`=" + .@token + " WHERE o.`is_market_maker`=1 AND o.`status`='active' AND w.`item_id` IS NULL";
+	query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) SELECT " + .@day + ",'withdraw',`item_id`,`amount`,`price`,`amount`*`price`," + .@now + " FROM `friheim_ah_order` WHERE `is_market_maker`=1 AND `status`='cancelled' AND `sweep`=" + .@token + " AND `amount`>0";
+	query_sql "UPDATE `friheim_ah_order` SET `amount`=0 WHERE `is_market_maker`=1 AND `status`='cancelled' AND `sweep`=" + .@token;
+	// Daily posted+traded totals already spent.
+	.@n = query_sql("SELECT COALESCE(SUM(`zeny_value`),0) FROM `friheim_ah_mm_ledger` WHERE `day`=" + .@day + " AND `kind` IN ('post_sell','post_buy','trade_sell','trade_buy')", .@zeny_today);
+	.@zeny_left = .mm_max_zeny_day - .@zeny_today[0];
+	if (.@zeny_left <= 0)
+		return;
+	.@n = query_sql("SELECT COUNT(*) FROM `friheim_ah_listing` WHERE `is_market_maker`=1 AND `status`='active' AND `amount`>0", .@live_listings);
+	.@n2 = query_sql("SELECT COUNT(*) FROM `friheim_ah_order` WHERE `is_market_maker`=1 AND `status`='active' AND `amount`>0", .@live_orders);
+	.@items = query_sql("SELECT `item_id`,`reference_price`,`sell_enabled`,`buy_enabled`,`max_stock` FROM `friheim_ah_mm_item` WHERE `enabled`=1 ORDER BY `item_id` ASC LIMIT 100", .@item, .@ref, .@sell_on, .@buy_on, .@max_stock);
+	for (.@i = 0; .@i < .@items; .@i++) {
+		.@id = .@item[.@i];
+		.@type = getiteminfo(.@id, ITEMINFO_TYPE);
+		// Plain stackables only (same set as player buy orders):
+		// no equipment, cards, refine or random options, ever.
+		if (.@id < 1 || getitemname(.@id) == "null" || (.@type != 0 && .@type != 2 && .@type != 3 && .@type != 6 && .@type != 10 && .@type != 11))
+			continue;
+		if (.@ref[.@i] < 1 || .@ref[.@i] > .mm_max_ref)
+			continue;
+		.@sell_price = (.@ref[.@i] * (100 + .mm_markup) + 99) / 100;
+		.@buy_price = .@ref[.@i] * (100 - .mm_discount) / 100;
+		if (.@buy_price < 1) .@buy_price = 1;
+		// Never undercut NPC shops either: if an NPC sells it,
+		// the MM sell price stays above the NPC price.
+		.@npc_buy = getiteminfo(.@id, ITEMINFO_BUY);
+		if (.@npc_buy > 0 && .@sell_price <= .@npc_buy)
+			.@sell_price = .@npc_buy + 1;
+		if (.@buy_price >= .@sell_price)
+			continue;
+		.@stock = .mm_stock;
+		if (.@max_stock[.@i] > 0 && .@max_stock[.@i] < .@stock)
+			.@stock = .@max_stock[.@i];
+		// Per-item daily quantity already posted or traded.
+		.@n = query_sql("SELECT COALESCE(SUM(`amount`),0) FROM `friheim_ah_mm_ledger` WHERE `day`=" + .@day + " AND `item_id`=" + .@id + " AND `kind` IN ('post_sell','post_buy','trade_sell','trade_buy')", .@qty_today);
+		.@qty_left = .mm_max_qty_day - .@qty_today[0];
+		if (.@qty_left <= 0)
+			continue;
+		// ---- sell side ----
+		if (.@sell_on[.@i]) {
+			.@n = query_sql("SELECT `id`,`amount`,`price` FROM `friheim_ah_listing` WHERE `is_market_maker`=1 AND `status`='active' AND `item_id`=" + .@id, .@mm_id, .@mm_amt, .@mm_price);
+			.@have = 0;
+			for (.@j = 0; .@j < .@n; .@j++) {
+				if (.@mm_price[.@j] == .@sell_price && .@mm_amt[.@j] > 0) {
+					.@have = 1;
+				} else {
+					// Stale price (config/reference changed):
+					// withdraw, repost at the current price.
+					query_sql "UPDATE `friheim_ah_listing` SET `status`='cancelled' WHERE `id`=" + .@mm_id[.@j] + " AND `is_market_maker`=1 AND `status`='active'";
+					.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
+					if (.@rows[0] == 1 && .@mm_amt[.@j] > 0) {
+						query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) VALUES (" + .@day + ",'withdraw'," + .@id + "," + .@mm_amt[.@j] + "," + .@mm_price[.@j] + "," + (.@mm_amt[.@j] * .@mm_price[.@j]) + "," + .@now + ")";
+						query_sql "UPDATE `friheim_ah_listing` SET `amount`=0 WHERE `id`=" + .@mm_id[.@j];
+						if (.@live_listings[0] > 0) .@live_listings[0]--;
+					}
+				}
+			}
+			if (!.@have && .@live_listings[0] < .mm_max_listings) {
+				// Players first: cheapest player ask and player
+				// quantity at/below the MM price (zeny rows only;
+				// other currencies are a different market).
+				.@n = query_sql("SELECT COALESCE(MIN(`price`),0),COALESCE(SUM(IF(`price`<=" + .@sell_price + ",`amount`,0)),0) FROM `friheim_ah_listing` WHERE `status`='active' AND `amount`>0 AND `is_market_maker`=0 AND `item_id`=" + .@id + " AND `currency_code`='zeny'", .@min_ask, .@player_qty);
+				.@blocked = 0;
+				if (.@min_ask[0] > 0 && .@min_ask[0] * 100 <= .@sell_price * .mm_band)
+					.@blocked = 1;
+				if (.mm_liquidity_qty > 0 && .@player_qty[0] >= .mm_liquidity_qty)
+					.@blocked = 1;
+				.@qty = min(.@stock, .@qty_left);
+				if (.@qty > .@zeny_left / .@sell_price)
+					.@qty = .@zeny_left / .@sell_price;
+				if (!.@blocked && .@qty >= 1) {
+					.@meta_type = getiteminfo(.@id, ITEMINFO_TYPE);
+					.@meta_sub = getiteminfo(.@id, ITEMINFO_SUBTYPE);
+					.@meta_loc = getiteminfo(.@id, ITEMINFO_LOCATIONS);
+					.@meta_slots = getiteminfo(.@id, ITEMINFO_SLOT);
+					.@meta_lvmin = getiteminfo(.@id, ITEMINFO_EQUIPLEVELMIN);
+					.@meta_lvmax = getiteminfo(.@id, ITEMINFO_EQUIPLEVELMAX);
+					query_sql "INSERT INTO `friheim_ah_listing` (`account_id`,`char_id`,`seller_name`,`item_id`,`amount`,`price`,`currency_code`,`identify`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`is_market_maker`,`status`,`created_at`,`expires_at`) VALUES (0,0,'[Friheim MM]'," + .@id + "," + .@qty + "," + .@sell_price + ",'zeny',1," + .@meta_type + "," + .@meta_sub + "," + .@meta_loc + "," + .@meta_slots + "," + .@meta_lvmin + "," + .@meta_lvmax + ",1,'active'," + .@now + "," + (.@now + .mm_listing_hours * 3600) + ")";
+					query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) VALUES (" + .@day + ",'post_sell'," + .@id + "," + .@qty + "," + .@sell_price + "," + (.@qty * .@sell_price) + "," + .@now + ")";
+					logmes "[Friheim MM] post_sell item " + .@id + " x" + .@qty + " @ " + .@sell_price + "z (reference " + .@ref[.@i] + "z)";
+					.@live_listings[0]++;
+					.@qty_left -= .@qty;
+					.@zeny_left -= .@qty * .@sell_price;
+				}
+			}
+		}
+		// ---- buy side ----
+		if (.@buy_on[.@i] && .@qty_left > 0 && .@zeny_left > 0) {
+			.@n = query_sql("SELECT `id`,`amount`,`price` FROM `friheim_ah_order` WHERE `is_market_maker`=1 AND `status`='active' AND `item_id`=" + .@id, .@mm_id, .@mm_amt, .@mm_price);
+			.@have = 0;
+			for (.@j = 0; .@j < .@n; .@j++) {
+				if (.@mm_price[.@j] == .@buy_price && .@mm_amt[.@j] > 0) {
+					.@have = 1;
+				} else {
+					query_sql "UPDATE `friheim_ah_order` SET `status`='cancelled' WHERE `id`=" + .@mm_id[.@j] + " AND `is_market_maker`=1 AND `status`='active'";
+					.@rc = query_sql("SELECT ROW_COUNT()", .@rows);
+					if (.@rows[0] == 1 && .@mm_amt[.@j] > 0) {
+						query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) VALUES (" + .@day + ",'withdraw'," + .@id + "," + .@mm_amt[.@j] + "," + .@mm_price[.@j] + "," + (.@mm_amt[.@j] * .@mm_price[.@j]) + "," + .@now + ")";
+						query_sql "UPDATE `friheim_ah_order` SET `amount`=0 WHERE `id`=" + .@mm_id[.@j];
+						if (.@live_orders[0] > 0) .@live_orders[0]--;
+					}
+				}
+			}
+			if (!.@have && .@live_orders[0] < .mm_max_orders) {
+				// Symmetric players-first band: do not outbid a
+				// player bid that is anywhere near the MM price.
+				.@n = query_sql("SELECT COALESCE(MAX(`price`),0) FROM `friheim_ah_order` WHERE `status`='active' AND `amount`>0 AND `is_market_maker`=0 AND `item_id`=" + .@id + " AND `currency_code`='zeny'", .@max_bid);
+				.@blocked = 0;
+				if (.@max_bid[0] > 0 && .@max_bid[0] * .mm_band >= .@buy_price * 100)
+					.@blocked = 1;
+				.@qty = min(.mm_buy_qty, .@qty_left);
+				if (.@max_stock[.@i] > 0 && .@max_stock[.@i] < .@qty)
+					.@qty = .@max_stock[.@i];
+				if (.@qty > .@zeny_left / .@buy_price)
+					.@qty = .@zeny_left / .@buy_price;
+				if (!.@blocked && .@qty >= 1) {
+					.@meta_type = getiteminfo(.@id, ITEMINFO_TYPE);
+					.@meta_sub = getiteminfo(.@id, ITEMINFO_SUBTYPE);
+					.@meta_loc = getiteminfo(.@id, ITEMINFO_LOCATIONS);
+					.@meta_slots = getiteminfo(.@id, ITEMINFO_SLOT);
+					.@meta_lvmin = getiteminfo(.@id, ITEMINFO_EQUIPLEVELMIN);
+					.@meta_lvmax = getiteminfo(.@id, ITEMINFO_EQUIPLEVELMAX);
+					query_sql "INSERT INTO `friheim_ah_order` (`account_id`,`char_id`,`buyer_name`,`item_id`,`amount`,`price`,`currency_code`,`item_type`,`item_subtype`,`locations`,`slots`,`equip_level_min`,`equip_level_max`,`is_market_maker`,`status`,`created_at`,`expires_at`) VALUES (0,0,'[Friheim MM]'," + .@id + "," + .@qty + "," + .@buy_price + ",'zeny'," + .@meta_type + "," + .@meta_sub + "," + .@meta_loc + "," + .@meta_slots + "," + .@meta_lvmin + "," + .@meta_lvmax + ",1,'active'," + .@now + "," + (.@now + .mm_listing_hours * 3600) + ")";
+					query_sql "INSERT INTO `friheim_ah_mm_ledger` (`day`,`kind`,`item_id`,`amount`,`price`,`zeny_value`,`created_at`) VALUES (" + .@day + ",'post_buy'," + .@id + "," + .@qty + "," + .@buy_price + "," + (.@qty * .@buy_price) + "," + .@now + ")";
+					logmes "[Friheim MM] post_buy item " + .@id + " x" + .@qty + " @ " + .@buy_price + "z (reference " + .@ref[.@i] + "z)";
+					.@live_orders[0]++;
+					.@qty_left -= .@qty;
+					.@zeny_left -= .@qty * .@buy_price;
+				}
+			}
+		}
+		if (.@zeny_left <= 0)
+			break;
+	}
+	return;
+}
