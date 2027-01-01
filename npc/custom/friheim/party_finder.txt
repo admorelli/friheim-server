@@ -1,0 +1,206 @@
+//===== Friheim Script ======================================
+//= Adventurer Agency / Party Finder (Friheim growth,
+//= 2027-01-01)
+//===== Description: =========================================
+//= Own English NPC: players post a listing (level, job,
+//= objective, role) that lives 2 hours in SQL, browse
+//= other listings and send a join request. The listing
+//= owner reviews requests at the NPC and accepts, which
+//= creates the party if needed and adds the requester
+//= (stock party_create / party_addmember). No rewards,
+//= no power: this only helps people find each other.
+//= Companion stock channels #party and #help are defined
+//= in conf/channels.conf next to the existing #trade.
+//= Tables are created on init, same pattern as the
+//= Friheim Auction House.
+//============================================================
+
+prontera,158,193,4	script	Adventurer Agency#agency_prt	4_M_JOB_HUNTER,{
+	mes "[Adventurer Agency]";
+	mes "Looking for a party, or people for yours?";
+	mes "Listings live 2 hours. Party EXP sharing";
+	mes "works within 15 levels, so I mark who is";
+	mes "in range for you.";
+	next;
+	switch (select("Browse listings:Post my listing:My listing and requests:Remove my listing:How it works:Close")) {
+	case 1: callsub S_Browse; break;
+	case 2: callsub S_Post; break;
+	case 3: callsub S_Mine; break;
+	case 4:
+		query_sql "DELETE FROM `friheim_party_request` WHERE `listing_id` IN (SELECT `id` FROM `friheim_party_listing` WHERE `char_id`=" + getcharid(0) + ")";
+		query_sql "DELETE FROM `friheim_party_listing` WHERE `char_id`=" + getcharid(0);
+		mes "[Adventurer Agency]";
+		mes "Your listing is removed.";
+		close;
+	case 5:
+		mes "[Adventurer Agency]";
+		mes "1. Post a listing with objective + role.";
+		mes "2. Others browse and request to join.";
+		mes "3. You accept requests here; I form the";
+		mes "   party and add them if they are online.";
+		mes "Chat too: #party, #help, #trade";
+		mes "(@channel join #party).";
+		close;
+	default:
+		close;
+	}
+	end;
+
+S_Objectives:
+	setarray .@obj$[0], "Leveling", "Eden quests", "Dungeon run", "MVP hunt", "Instance", "Quest help", "WoE / PvP", "Just social";
+	return .@obj$[getarg(0)];
+
+S_Roles:
+	setarray .@role$[0], "Any role", "Tank", "Healer", "Damage", "Support";
+	return .@role$[getarg(0)];
+
+S_Post:
+	.@now = gettimetick(2);
+	query_sql "DELETE FROM `friheim_party_listing` WHERE `expires_at` < " + .@now;
+	.@n = query_sql("SELECT `id` FROM `friheim_party_listing` WHERE `char_id`=" + getcharid(0) + " AND `expires_at` >= " + .@now, .@existing);
+	if (.@n > 0) {
+		mes "[Adventurer Agency]";
+		mes "You already have an active listing.";
+		mes "Remove it first if you want a new one.";
+		close;
+	}
+	mes "[Adventurer Agency]";
+	mes "What is the objective?";
+	next;
+	.@objective = select("Leveling:Eden quests:Dungeon run:MVP hunt:Instance:Quest help:WoE / PvP:Just social") - 1;
+	mes "[Adventurer Agency]";
+	mes "Which role are you looking for?";
+	next;
+	.@role = select("Any role:Tank:Healer:Damage:Support") - 1;
+	query_sql "INSERT INTO `friheim_party_listing` (`char_id`,`account_id`,`char_name`,`base_level`,`job_name`,`objective`,`role`,`party_id`,`created_at`,`expires_at`) VALUES (" + getcharid(0) + "," + getcharid(3) + ",'" + escape_sql(strcharinfo(0)) + "'," + BaseLevel + ",'" + escape_sql(jobname(Class)) + "'," + .@objective + "," + .@role + "," + getcharid(1) + "," + .@now + "," + (.@now + 7200) + ")";
+	mes "[Adventurer Agency]";
+	mes "Listing posted for 2 hours:";
+	mes strcharinfo(0) + " (Lv " + BaseLevel + " " + jobname(Class) + ")";
+	mes "Objective: " + callsub(S_Objectives, .@objective);
+	mes "Looking for: " + callsub(S_Roles, .@role);
+	mes "Check back here for join requests,";
+	mes "and shout in #party meanwhile.";
+	close;
+
+S_Browse:
+	.@now = gettimetick(2);
+	query_sql "DELETE FROM `friheim_party_listing` WHERE `expires_at` < " + .@now;
+	.@n = query_sql("SELECT `id`,`char_id`,`char_name`,`base_level`,`job_name`,`objective`,`role` FROM `friheim_party_listing` WHERE `expires_at` >= " + .@now + " ORDER BY `created_at` DESC LIMIT 10", .@id, .@char, .@name$, .@lvl, .@job$, .@obj, .@role);
+	if (.@n == 0) {
+		mes "[Adventurer Agency]";
+		mes "No listings right now. Post yours and";
+		mes "ask in #party - someone is always";
+		mes "about to log in.";
+		close;
+	}
+	mes "[Adventurer Agency]";
+	mes "Active listings (newest first):";
+	for (.@i = 0; .@i < .@n; .@i++) {
+		.@diff = .@lvl[.@i] - BaseLevel;
+		if (.@diff < 0) .@diff = -.@diff;
+		.@range$ = (.@diff <= 15) ? "^00AA00in EXP range^000000" : "^777777out of EXP range^000000";
+		mes (.@i + 1) + ". " + .@name$[.@i] + " Lv" + .@lvl[.@i] + " " + .@job$[.@i];
+		mes "   " + callsub(S_Objectives, .@obj[.@i]) + ", wants " + callsub(S_Roles, .@role[.@i]) + " - " + .@range$;
+	}
+	next;
+	.@menu$ = "";
+	for (.@i = 0; .@i < .@n; .@i++)
+		.@menu$ = .@menu$ + "Request to join " + .@name$[.@i] + ":";
+	.@menu$ = .@menu$ + "Close";
+	.@pick = select(.@menu$) - 1;
+	if (.@pick >= .@n)
+		close;
+	if (.@char[.@pick] == getcharid(0)) {
+		mes "[Adventurer Agency]";
+		mes "That is your own listing.";
+		close;
+	}
+	.@dup = query_sql("SELECT `id` FROM `friheim_party_request` WHERE `listing_id`=" + .@id[.@pick] + " AND `char_id`=" + getcharid(0) + " AND `status`='pending'", .@tmp);
+	if (.@dup > 0) {
+		mes "[Adventurer Agency]";
+		mes "You already requested to join " + .@name$[.@pick] + ".";
+		close;
+	}
+	mes "[Adventurer Agency]";
+	mes "Your role for this party?";
+	next;
+	.@myrole = select("Any role:Tank:Healer:Damage:Support") - 1;
+	query_sql "INSERT INTO `friheim_party_request` (`listing_id`,`char_id`,`account_id`,`char_name`,`base_level`,`job_name`,`role`,`status`,`created_at`) VALUES (" + .@id[.@pick] + "," + getcharid(0) + "," + getcharid(3) + ",'" + escape_sql(strcharinfo(0)) + "'," + BaseLevel + ",'" + escape_sql(jobname(Class)) + "'," + .@myrole + ",'pending'," + gettimetick(2) + ")";
+	mes "[Adventurer Agency]";
+	mes "Request sent to " + .@name$[.@pick] + ".";
+	mes "Stay online: when they accept here,";
+	mes "you are added to their party at once.";
+	close;
+
+S_Mine:
+	.@now = gettimetick(2);
+	.@n = query_sql("SELECT `id`,`objective`,`role`,`expires_at` FROM `friheim_party_listing` WHERE `char_id`=" + getcharid(0) + " AND `expires_at` >= " + .@now, .@id, .@obj, .@role, .@exp);
+	if (.@n == 0) {
+		mes "[Adventurer Agency]";
+		mes "You have no active listing.";
+		close;
+	}
+	mes "[Adventurer Agency]";
+	mes "Your listing: " + callsub(S_Objectives, .@obj[0]) + ",";
+	mes "looking for " + callsub(S_Roles, .@role[0]) + ".";
+	mes "Expires in " + ((.@exp[0] - .@now) / 60) + " minutes.";
+	next;
+	.@r = query_sql("SELECT `id`,`char_id`,`char_name`,`base_level`,`job_name`,`role` FROM `friheim_party_request` WHERE `listing_id`=" + .@id[0] + " AND `status`='pending' ORDER BY `created_at` ASC LIMIT 10", .@rid, .@rchar, .@rname$, .@rlvl, .@rjob$, .@rrole);
+	if (.@r == 0) {
+		mes "[Adventurer Agency]";
+		mes "No pending join requests yet.";
+		close;
+	}
+	mes "[Adventurer Agency]";
+	mes "Pending requests:";
+	for (.@i = 0; .@i < .@r; .@i++)
+		mes (.@i + 1) + ". " + .@rname$[.@i] + " Lv" + .@rlvl[.@i] + " " + .@rjob$[.@i] + " (" + callsub(S_Roles, .@rrole[.@i]) + ")";
+	next;
+	.@menu$ = "";
+	for (.@i = 0; .@i < .@r; .@i++)
+		.@menu$ = .@menu$ + "Accept " + .@rname$[.@i] + ":";
+	.@menu$ = .@menu$ + "Close";
+	.@pick = select(.@menu$) - 1;
+	if (.@pick >= .@r)
+		close;
+	// Form the party on first accept if the owner has none.
+	if (getcharid(1) == 0) {
+		.@created = party_create(strcharinfo(0) + "'s Party");
+		if (.@created != 1) {
+			mes "[Adventurer Agency]";
+			mes "I could not create your party";
+			mes "(code " + .@created + "). Create one";
+			mes "manually and accept again.";
+			close;
+		}
+	}
+	.@added = party_addmember(getcharid(1), .@rchar[.@pick]);
+	if (.@added == 1) {
+		query_sql "UPDATE `friheim_party_request` SET `status`='accepted' WHERE `id`=" + .@rid[.@pick];
+		query_sql "UPDATE `friheim_party_listing` SET `party_id`=" + getcharid(1) + " WHERE `id`=" + .@id[0];
+		mes "[Adventurer Agency]";
+		mes .@rname$[.@pick] + " joined your party.";
+		mes "Good hunting, both of you.";
+		close;
+	}
+	mes "[Adventurer Agency]";
+	if (.@added == -1)
+		mes .@rname$[.@pick] + " is not online now.";
+	else if (.@added == -2)
+		mes .@rname$[.@pick] + " is already in a party.";
+	else if (.@added == -4)
+		mes "Your party is full.";
+	else if (.@added == -5)
+		mes "Another character of that account";
+	else
+		mes "Could not add them (code " + .@added + ").";
+	mes "The request stays pending.";
+	close;
+
+OnInit:
+	query_sql "CREATE TABLE IF NOT EXISTS `friheim_party_listing` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `char_id` INT UNSIGNED NOT NULL, `account_id` INT UNSIGNED NOT NULL, `char_name` VARCHAR(24) NOT NULL DEFAULT '', `base_level` INT UNSIGNED NOT NULL DEFAULT 1, `job_name` VARCHAR(40) NOT NULL DEFAULT '', `objective` TINYINT UNSIGNED NOT NULL DEFAULT 0, `role` TINYINT UNSIGNED NOT NULL DEFAULT 0, `party_id` INT UNSIGNED NOT NULL DEFAULT 0, `created_at` INT UNSIGNED NOT NULL, `expires_at` INT UNSIGNED NOT NULL, PRIMARY KEY (`id`), KEY `idx_party_listing_expires` (`expires_at`), KEY `idx_party_listing_char` (`char_id`)) ENGINE=InnoDB";
+	query_sql "CREATE TABLE IF NOT EXISTS `friheim_party_request` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `listing_id` INT UNSIGNED NOT NULL, `char_id` INT UNSIGNED NOT NULL, `account_id` INT UNSIGNED NOT NULL, `char_name` VARCHAR(24) NOT NULL DEFAULT '', `base_level` INT UNSIGNED NOT NULL DEFAULT 1, `job_name` VARCHAR(40) NOT NULL DEFAULT '', `role` TINYINT UNSIGNED NOT NULL DEFAULT 0, `status` VARCHAR(10) NOT NULL DEFAULT 'pending', `created_at` INT UNSIGNED NOT NULL, PRIMARY KEY (`id`), KEY `idx_party_request_listing` (`listing_id`,`status`)) ENGINE=InnoDB";
+	end;
+}
+izlude,130,150,4	duplicate(Adventurer Agency#agency_prt)	Adventurer Agency#agency_izl	4_M_JOB_HUNTER
+moc_para01,40,24,4	duplicate(Adventurer Agency#agency_prt)	Adventurer Agency#agency_eden	4_M_JOB_HUNTER
